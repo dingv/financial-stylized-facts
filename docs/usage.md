@@ -62,6 +62,8 @@ fsf analyze prices.csv --output /tmp/multiscale-report \
 
 含 `volume` 时需添加 `--volume-kind interval --volume-unit shares`（或真实单位）。它必须已经按分析频率汇总，表示结束于本行时间戳的区间量；程序不把逐笔量、累计量或报价次数自动当作该区间成交量。量缺失留空，真实零成交量填 0。
 
+按实际口径声明单位。例如 EUR 表示成交的欧元数量，`trades` 表示成交笔数，`quote_updates` 表示报价更新次数。报价次数或口径不明的 `ticks` 会显示第 10 项不适用。固定笔数的事件时间数据可使用实际成交数量或金额作为有变化的量。同期 Pearson 和 Spearman 的区间可在 `results.json` 的 `groups[].volume_volatility.intervals` 查看。
+
 ## 输出文件
 
 | 文件 | 用途 |

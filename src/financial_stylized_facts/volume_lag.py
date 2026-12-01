@@ -1,8 +1,11 @@
 """Volume/volatility lead-lag correlations on original slots within sessions."""
+from dataclasses import replace
+
 import numpy as np
 from scipy.stats import norm
 
-from .inference import _scaled, pearson_influence, interval_rows, primary_interval
+from .activity import volume_unavailable_reason
+from .inference import automatic_bandwidth, _scaled, pearson_influence, interval_rows, primary_interval
 
 
 def volume_lag_diagnostics(sampled, config):
@@ -27,7 +30,9 @@ def volume_lag_diagnostics(sampled, config):
         result["inference"].update(method=config.correlation_method+"_wald",
             family_size=2*(2*limit+1), plot_bandwidth=None,
             familywise_method="Bonferroni across proxies and signed lags including zero")
-    if config.volume_kind == "none":
+    reason = volume_unavailable_reason(config)
+    if reason:
+        result["reason"] = reason
         result["inference"].update(status="not_applicable", reason=result["reason"])
         return result
     groups = list(sampled.groupby("session_id", sort=False))
@@ -95,24 +100,67 @@ def volume_lag_diagnostics(sampled, config):
 
 
 def volume_lag_evidence(result, config):
-    """Two volatility proxies and every configured bandwidth must agree."""
-    lookup = {(r["proxy"], r["lag"], r["bandwidth"]): r for r in result["inference"]["rows"]}
-    primary = config.ci_method != "auto" or config.hac_bandwidth != "auto"
-    by_lag = {(r["proxy"],r["lag"]): r for r in result["inference"]["rows"]}
-    positive, negative, incomplete = [], [], []
-    limit = result["inference"]["max_lag"]
-    for lag in range(-limit, limit+1):
-        rows = [lookup.get((p, lag, b), {}) for p in ("absolute", "squared") for b in config.hac_bandwidths]
-        if primary:
-            rows = [by_lag.get((p,lag), {}) for p in ("absolute","squared")]
-        if not all(r.get("status") == "computed" for r in rows):
-            incomplete.append(lag)
-        elif all(r["familywise_lower"] > 0 for r in rows):
-            positive.append(lag)
-        elif all(r["familywise_upper"] < 0 for r in rows):
-            negative.append(lag)
-    return {"positive_lags": positive, "negative_lags": negative, "incomplete_lags": incomplete,
-            "positive_volume_earlier_lags": [k for k in positive if k > 0],
-            "positive_volatility_earlier_lags": [k for k in positive if k < 0],
-            "same_interval_positive": 0 in positive, "complete": not incomplete,
-            "scope": "both proxies, primary method, Bonferroni" if primary else "both volatility proxies and all bandwidths; own corrected family; association, not causation"}
+    """Summarize the existing corrected intervals separately at the displayed setting."""
+    inference = result["inference"]
+    bandwidth = inference.get("plot_bandwidth")
+    rows = {(r["proxy"], r["lag"]): r for r in inference["rows"]
+            if bandwidth is None or r["bandwidth"] == bandwidth}
+    lags = range(-inference["max_lag"], inference["max_lag"]+1)
+    by_proxy = {}
+    for proxy in ("absolute", "squared"):
+        available = {k: rows[proxy,k] for k in lags if (proxy,k) in rows and rows[proxy,k]["status"] == "computed"}
+        positive = [k for k,r in available.items() if r["familywise_lower"] > 0]
+        by_proxy[proxy] = dict(positive_lags=positive, negative_lags=[k for k,r in available.items() if r["familywise_upper"] < 0],
+                               incomplete_lags=[k for k in lags if k not in available],
+                               positive_volume_earlier_lags=[k for k in positive if k > 0],
+                               positive_volatility_earlier_lags=[k for k in positive if k < 0],
+                               same_interval_positive=0 in positive, complete=len(available)==len(lags))
+    return dict(by_proxy["absolute"], by_proxy=by_proxy, scope="absolute proxy summary; corrected local diagnostics by proxy")
+
+
+def contemporaneous_intervals(config, marginal, lagged, *, sampled=None, seed_key=""):
+    """Read the predeclared primary interval even when another sensitivity setting fails."""
+    from .uncertainty import uncertainty_diagnostics
+
+    bootstrap = marginal
+    if config.ci_method == "hac" and sampled is not None:
+        # Spearman needs ranks recalculated in each draw; use the existing paired CBB.
+        bootstrap = uncertainty_diagnostics(sampled, replace(config, ci_method="cbb"), seed_key)
+    elif (sampled is not None and config.ci_method == "auto" and config.block_length is None
+          and marginal.get("status") == "resource_limit" and len(config.bootstrap_block_lengths) > 1):
+        # Budget the primary block alone when the combined sensitivity grid was too costly.
+        bootstrap = uncertainty_diagnostics(sampled, replace(config, bootstrap_block_lengths=config.bootstrap_block_lengths[:1]), seed_key)
+
+    lengths = bootstrap.get("block_lengths")
+    block_length = lengths[0] if lengths else None
+    if block_length is None and config.ci_method == "auto" and config.block_length is None:
+        block_length = config.bootstrap_block_lengths[0]
+    elif block_length is None and isinstance(config.block_length, int):
+        block_length = config.block_length
+    block = next((b for b in bootstrap.get("blocks", []) if b["block_length"] == block_length), {})
+    method = "mbb" if config.ci_method == "mbb" else "cbb"
+    intervals = {}
+    for name in ("pearson", "spearman"):
+        row = next((r for r in block.get("intervals", []) if r["metric"] == "volume_abs_"+name), {})
+        intervals[name] = dict(lower=None, upper=None, status=block.get("status") or bootstrap.get("status") or "not_computable",
+                               reason=block.get("reason") or bootstrap.get("reason") or "未保存所选块长的区间")
+        intervals[name].update(row, ci_method=method, confidence_level=config.confidence_level,
+                               block_length=block_length, seed=block.get("seed"), bootstrap_samples=bootstrap.get("reps"))
+
+    if config.ci_method == "hac":
+        inference = lagged.get("inference", {})
+        row = next((r for r in inference.get("rows", []) if r["proxy"] == "absolute" and r["lag"] == 0), None)
+        if row is None and sampled is not None and config.dependence_inference != "off":
+            # The lag-0 budget is independent of the optional length of the plotted lag family.
+            frames = [g for _,g in sampled.groupby("session_id", sort=False)]
+            xs = [g.volume.to_numpy(float) for g in frames]
+            ys = [g.log_return.abs().to_numpy(float) for g in frames]
+            n = sum(np.count_nonzero(np.isfinite(x) & np.isfinite(y)) for x,y in zip(xs,ys))
+            bw = automatic_bandwidth(n,0) if config.hac_bandwidth == "auto" else config.hac_bandwidth
+            if len(sampled)*(bw+1) <= config.inference_max_work:
+                estimate,scores,n = pearson_influence(xs,ys,0)
+                row = primary_interval(estimate,scores,n,family="volume_lag",proxy="absolute",lag=0,config=config)
+        intervals["pearson"] = dict(row or dict(lower=None, upper=None, status=inference.get("status","not_computable"),
+                                                reason=inference.get("reason") or "同期 HAC 区间不可用"),
+                                    ci_method="hac", confidence_level=config.confidence_level)
+    return intervals

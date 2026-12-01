@@ -398,47 +398,44 @@ def assess(group, config):
                      time_asymmetry=asymmetry, inference_status=future["status"], inference_reason=future["reason"])
 
     vol = group["volume_volatility"]
-    if vol["status"] != "computed":
-        unavailable(10, vol["reason"] or "量价关系不可计算。", "not_applicable" if vol["status"] == "not_applicable" else "insufficient_data")
+    if vol["status"] == "not_applicable":
+        unavailable(10, vol["reason"], "not_applicable")
     else:
-        va = vol["correlations"]["absolute"]
-        ep = block_evidence(group, config, "volume_abs_pearson")
-        er = block_evidence(group, config, "volume_abs_spearman")
-        if config.ci_method == "hac" and "volume_lag" in group:
-            pearson = next((r for r in group["volume_lag"]["inference"]["rows"]
-                            if r["proxy"] == "absolute" and r["lag"] == 0), {})
-            complete = pearson.get("status") == "computed"
-            ep = dict(complete=complete, positive=complete and pearson["lower"] > 0,
-                      negative=complete and pearson["upper"] < 0, reference=0.,
-                      intervals=[pearson], method="hac")
-        supported = ep["positive"] and er["positive"]
-        point = va["pearson"] is not None and va["spearman"] is not None and va["pearson"] > 0 and va["spearman"] > 0
-        add(10, "supported" if supported else "indicative" if point else "mixed", "同期量价正相关有支持" if supported else "同期有正相关迹象" if point else "同期未见一致正相关",
-            "同期成交量与绝对收益的 Pearson、Spearman 区间在各块长下均为正。" if supported else "同期保留 Pearson 与 Spearman 对照；近似区间未给出一致正相关支持。",
-            [metric("Pearson", va["pearson"]), metric("Spearman", va["spearman"]), metric("配对数", va["pair_count"])],
-            level="interval" if supported else "descriptive", evidence={"pearson":ep, "spearman":er})
+        from .volume_lag import contemporaneous_intervals
+        coefficients = vol["correlations"]["absolute"]
+        intervals = vol.get("intervals") or contemporaneous_intervals(
+            config, group["uncertainty"], group.get("volume_lag", {}))
+        pearson_ci = intervals["pearson"]
+        point = coefficients["pearson"]
+        if point is None or pearson_ci["lower"] is None:
+            c, label = "insufficient_data", "数据不足或推断不可用"
+            text = (vol.get("reason") or pearson_ci["reason"] or "同期 Pearson 区间不可用") + "。"
+        elif pearson_ci["lower"] > 0:
+            c, label, text = "supported", "同期成交量与波动正相关有统计支持", "同期 Pearson 区间完全高于零。"
+        elif pearson_ci["upper"] < 0:
+            c, label, text = "opposite_direction", "反向相关有统计支持", "同期 Pearson 区间完全低于零。"
+        elif point > 0:
+            c, label, text = "indicative", "有正相关迹象", "同期 Pearson 为正，区间包含零。"
+        else:
+            c, label, text = "inconclusive", "相关方向证据不足", "同期 Pearson 区间包含零。"
+        metrics = []
+        for name in ("pearson", "spearman"):
+            ci = intervals[name]
+            metrics.append(dict(metric(name.title(), coefficients[name]), ci_method=ci["ci_method"].upper(),
+                                lower=ci["lower"] if coefficients[name] is not None else None,
+                                upper=ci["upper"] if coefficients[name] is not None else None))
+        metrics.append(metric("有效配对数", coefficients["pair_count"]))
+        level = "unavailable" if c == "insufficient_data" else "descriptive" if c == "indicative" else "interval"
+        add(10, c, label, text, metrics, level=level, evidence=dict(intervals, primary_metric="volume_abs_pearson"))
+        rows["10"].update(inference_status=pearson_ci["status"] if point is not None else vol["status"],
+                          inference_reason=pearson_ci["reason"] if point is not None else vol["reason"])
+    rows["10"]["rule_id"] = "sf10.concurrent-pearson.v1"
 
     if "volume_lag" in group:
         from .volume_lag import volume_lag_evidence
         vl = group["volume_lag"]
-        le = volume_lag_evidence(vl, config)
-        rows["10"]["evidence"]["lead_lag"] = le
-        if vl["status"] != "not_applicable":
-            lead = le["positive_volume_earlier_lags"]
-            follow = le["positive_volatility_earlier_lags"]
-            descriptions = []
-            if lead:
-                descriptions.append("成交量在前的正相关：lag " + ", ".join(map(str, lead)))
-            if follow:
-                descriptions.append("波动在前的正相关：lag " + ", ".join(map(str, follow)))
-            if not descriptions:
-                descriptions.append("前后滞后尚无两种波动指标一致的正相关区间支持")
-            signed_negative = [k for k in le["negative_lags"] if k != 0]
-            if signed_negative:
-                descriptions.append("负相关获得区间支持的 lag：" + ", ".join(map(str, signed_negative)))
-            rows["10"]["lead_lag_summary"] = "；".join(descriptions) + f"。每步 {lag_label(config)}。"
-            rows["10"]["lead_lag_status"] = vl["inference"]["status"]
-            rows["10"]["lead_lag_reason"] = vl["inference"]["reason"]
+        rows["10"]["evidence"]["lead_lag"] = volume_lag_evidence(vl, config)
+        rows["10"].update(lead_lag_status=vl["inference"]["status"], lead_lag_reason=vl["inference"]["reason"])
 
     ts = group["timescale_asymmetry"]
     ev = lag_evidence(group, config, "timescale", "difference")

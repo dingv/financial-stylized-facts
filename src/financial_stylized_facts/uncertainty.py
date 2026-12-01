@@ -9,7 +9,7 @@ import numpy as np
 from scipy.stats import rankdata
 
 from .conditional import continuous_segments
-from .activity import _pearson
+from .activity import _pearson, volume_unavailable_reason
 from .diagnostics import quantile_skewness
 
 
@@ -101,7 +101,7 @@ def uncertainty_diagnostics(sampled, config, seed_key=""):
         return result
     frames = [g for _, g in continuous_segments(sampled)]
     segments = [g.log_return.to_numpy(dtype=float) for g in frames]
-    volumes = [g.volume.to_numpy(dtype=float) for g in frames] if config.volume_kind == "interval" else None
+    volumes = [g.volume.to_numpy(dtype=float) for g in frames] if volume_unavailable_reason(config) is None else None
     n = sum(map(len, segments))
     result.update(n=n, segment_lengths=[len(s) for s in segments])
     if n < 200:

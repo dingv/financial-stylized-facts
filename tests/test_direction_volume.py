@@ -133,9 +133,13 @@ def test_no_volume_constant_sparse_disabled_and_resource_limits():
     assert not volume_lag_evidence(result,cfg())['positive_lags']
 
 
-def test_lag_support_requires_both_proxies_and_all_bandwidths():
+def test_local_lag_diagnostics_are_separate_by_proxy_and_bandwidth():
     c=cfg();r=volume_lag_diagnostics(shifted_volume_frame(),c)
     assert 2 in volume_lag_evidence(r,c)['positive_lags']
     row=next(x for x in r['inference']['rows'] if x['lag']==2 and x['proxy']=='squared')
     row['familywise_lower']=0
-    assert 2 not in volume_lag_evidence(r,c)['positive_lags']
+    evidence = volume_lag_evidence(r,c)
+    assert 2 in evidence["positive_lags"] and 2 not in evidence["by_proxy"]["squared"]["positive_lags"]
+    secondary = next(row for row in r["inference"]["rows"] if row["proxy"]=="absolute" and row["lag"]==2 and row["bandwidth"]==5)
+    secondary["familywise_lower"] = 0
+    assert 2 in volume_lag_evidence(r,c)["positive_lags"]

@@ -21,13 +21,34 @@ def _pearson(x, y, min_pairs):
     return float(np.clip(np.dot(x, y)/np.sqrt(xx*yy), -1, 1)), n, "computed"
 
 
+def volume_measure(unit):
+    """Use the producer's declared unit. Counts of ticks alone do not identify fills."""
+    label = (unit or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if label in {"quote", "quotes", "quote_update", "quote_updates", "quote_count", "quote_update_count",
+                 "报价更新次数", "报价次数"}:
+        return "quote_updates"
+    if label in {"tick", "ticks", "tick_count", "tick_volume"}:
+        return "unspecified_ticks"
+    if label in {"trade", "trades", "trade_count", "number_of_trades", "fills", "成交笔数"}:
+        return "trade_count"
+    return "quantity"
+
+
+def volume_unavailable_reason(config):
+    if config.volume_kind == "none":
+        return "未提供已声明口径的区间成交量"
+    return {"quote_updates": "输入记录报价更新次数，本项需要区间成交数据",
+            "unspecified_ticks": "tick 次数的成交口径未明确，本项需要区间成交数据"}.get(volume_measure(config.volume_unit))
+
+
 def volume_diagnostics(sampled, config):
-    result = {"status": "not_applicable", "reason": "未提供已声明口径的区间成交量",
+    result = {"status": "not_applicable", "reason": volume_unavailable_reason(config),
               "kind": config.volume_kind, "unit": config.volume_unit, "n": 0,
               "correlations": {}, "bins": [], "uncertainty": "not_implemented",
               "seasonality_adjustment": "not_implemented"}
-    if config.volume_kind == "none":
+    if result["reason"]:
         return result
+    result["measure"] = volume_measure(config.volume_unit)
     volume = sampled["volume"].to_numpy(dtype=float)
     returns = sampled["log_return"].to_numpy(dtype=float)
     valid = np.isfinite(volume) & np.isfinite(returns)

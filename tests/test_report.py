@@ -160,7 +160,15 @@ def test_cli_accepts_scale_window_and_threshold_settings(tmp_path):
     intervals = pd.read_csv(out/'volume_lag_intervals.csv')
     assert len(intervals) == lagged['inference']['family_size']
     assert set(intervals.proxy) == {'absolute','squared'}
-    assert '正 lag：成交量在前' in (out/'index.html').read_text()
+    html = (out/"index.html").read_text()
+    assert "正 lag：成交量在前" in html
+    assert "同期绝对收益的 Pearson 为主判据" in html
+    assert "Pearson、Spearman 区间在各块长下均为正" not in html
+    assessment = result["groups"][0]["assessment"]["by_fact"]["10"]
+    assert assessment["conclusion"] == "insufficient_data"
+    assert assessment["metrics"][0]["ci_method"] == "MBB"
+    assert assessment["metrics"][0]["lower"] is None
+    assert "区间不可用" in html
     assert result["groups"][0]["timescale_asymmetry"]["status"] == "computed"
     assert (out/"index.html").read_text().count("data:image/png;base64,") == 17
     assert not result["groups"][0]["pareto"]["scales"]

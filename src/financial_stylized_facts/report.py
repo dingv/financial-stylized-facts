@@ -88,7 +88,11 @@ def _inference_band(ax, inference, family, proxy, factor, color="#2563a6"):
     primary = "primary_rows" in inference
     rows = [r for r in inference.get("primary_rows", inference["rows"]) if r["family"] == family and r["proxy"] == proxy
             and (primary or inference["plot_bandwidth"] is None or r["bandwidth"] == inference["plot_bandwidth"])]
+    label = f"{100*inference.get('confidence_level', .95):g}% {inference.get('ci_method', 'hac').upper()} CI"
     if not any(r["status"] == "computed" for r in rows):
+        if family == "volume_lag":
+            ax.text(.98, .98, label + " unavailable", transform=ax.transAxes,
+                    ha="right", va="top", fontsize=7)
         return
     # Separate signs: do not draw a band across the omitted lag zero.
     for sign in [-1, 1]:
@@ -107,7 +111,6 @@ def _inference_band(ax, inference, family, proxy, factor, color="#2563a6"):
             ax.errorbar([0], [row["estimate"]],
                         yerr=[[row["estimate"]-row["lower"]], [row["upper"]-row["estimate"]]],
                         fmt="o", markersize=3, color=color, alpha=.6, linewidth=.7)
-    label = f"{100*inference.get('confidence_level', .95):g}% {inference.get('ci_method', 'hac').upper()} CI"
     ax.text(.98, .98, label,
             transform=ax.transAxes, ha="right", va="top", fontsize=7)
 
@@ -722,7 +725,7 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
         diagnostics["tail_diagnostics"] = tail_diagnostics(sampled["log_return"])
         diagnostics.update(dependence_diagnostics(sampled, config))
         diagnostics.update(activity_diagnostics(sampled, config))
-        from .volume_lag import volume_lag_diagnostics
+        from .volume_lag import volume_lag_diagnostics, contemporaneous_intervals
         diagnostics["volume_lag"] = volume_lag_diagnostics(sampled, config)
         diagnostics["first_passage"] = first_passage_diagnostics(sampled, config)
         from .intermittency import intermittency_test
@@ -746,6 +749,11 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
         diagnostics["asymmetry"]["scales"] = skewness_by_scale(
             sampled, diagnostics["aggregation"]["scales"], config, str(asset)+"\0"+str(path))
         diagnostics["uncertainty"] = uncertainty_diagnostics(sampled, config, seed_key=str(asset)+"\0"+str(path))
+        vol = diagnostics["volume_volatility"]
+        if vol["status"] == "computed":
+            vol["intervals"] = contemporaneous_intervals(
+                config, diagnostics["uncertainty"], diagnostics["volume_lag"], sampled=sampled,
+                seed_key=str(asset)+"\0"+str(path))
         diagnostics["dependence_uncertainty"] = dependence_uncertainty(sampled, config, acfs, diagnostics["leverage"])
         _align_inference(diagnostics["dependence_uncertainty"], acfs, diagnostics)
         for estimate in acfs.values():
@@ -755,7 +763,10 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
         diagnostics["timescale_asymmetry"]["uncertainty"] = {"reference":"group.dependence_uncertainty", "family":"timescale", "scope":"仅指定早期滞后的方向差值，含两向协方差"}
         metrics["uncertainty"] = {"status": diagnostics["uncertainty"]["status"], "reference": "group.uncertainty", "reason": diagnostics["uncertainty"]["reason"]}
         diagnostics["asymmetry"]["uncertainty"] = {**metrics["uncertainty"], "metrics": ["skewness", "quantile_skewness"], "scope": "基础尺度边际统计；多尺度普通偏度区间见 asymmetry.scales"}
-        diagnostics["volume_volatility"]["uncertainty"] = {**metrics["uncertainty"], "metrics": ["volume_abs_pearson", "volume_abs_spearman", "volume_squared_pearson"], "scope": "仅已声明的量与收益联合重采样，不覆盖季节性调整"} if config.volume_kind == "interval" else {"status": "not_applicable", "reason": "未提供成交量"}
+        primary = vol.get("intervals", {}).get("pearson", vol)
+        vol["uncertainty"] = {"status": primary["status"], "reason": primary["reason"],
+                              "reference": "group.volume_volatility.intervals",
+                              "scope": "同期绝对收益的 Pearson 主区间与 Spearman 补充区间"}
         groups.append((str(asset), str(path), sampled, quality, metrics, acfs, diagnostics, rms, residual_arrays))
     output_dir.mkdir(parents=True, exist_ok=False)
     (output_dir / "figures").mkdir()

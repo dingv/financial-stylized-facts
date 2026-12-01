@@ -58,7 +58,7 @@ def main(argv=None):
     analyze.add_argument("--volatility-max-lag", type=int, default=100, help="长范围绝对收益 ACF 的最大基础间隔数")
     analyze.add_argument("--stability-blocks", type=int, default=4, help="按时间顺序等观测槽分段，检查 ACF 是否稳定")
     analyze.add_argument("--volume-kind", choices=["none", "interval"], default="none", help="interval 表示已按基础采样区间汇总的成交量")
-    analyze.add_argument("--volume-unit", help="成交量单位，例如 shares、contracts、USD；不能用成交笔数代替")
+    analyze.add_argument("--volume-unit", help="成交数量或金额的单位，例如 shares、EUR；成交笔数用 trades，报价更新次数不适用")
     analyze.add_argument("--coarse-factor", type=int, default=30, help="粗波动区间包含的基础收益数，至少为 2")
     analyze.add_argument("--conditional-model", choices=["auto", "off"], default="auto", help="有 arch 依赖且连续段足够长时拟合 GARCH")
     analyze.add_argument("--garch-min-points", type=int, default=500)

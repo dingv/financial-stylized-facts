@@ -44,7 +44,7 @@ table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;p
 <p class="finding">{{ a.summary }}</p>
 {% if a.stability_summary %}<p class="caption">{{ a.stability_summary }}</p>{% endif %}
 {% if a.classical_alignment_label is defined %}<p><strong>{{ a.classical_alignment_label }}</strong></p>{% endif %}
-{% if a.metrics %}<div class="metrics">{% for m in a.metrics %}<div class="metric"><small>{{ m.label }}</small><div class="value">{{ m.value|number }}<small>{{ m.unit }}</small></div>{% if m.lower is defined %}<small>{% if m.lower is not none %}{{ "%g"|format(100*config.confidence_level) }}% 区间 [{{ m.lower|number }}, {{ m.upper|number }}]{% else %}整体区间不可用{% endif %}</small>{% endif %}</div>{% endfor %}</div>{% endif %}
+{% if a.metrics %}<div class="metrics">{% for m in a.metrics %}<div class="metric"><small>{{ m.label }}</small><div class="value">{{ m.value|number }}<small>{{ m.unit }}</small></div>{% if m.lower is defined %}<small>{% if m.lower is not none %}{{ "%g"|format(100*config.confidence_level) }}% {% if m.ci_method is defined %}{{ m.ci_method }} {% endif %}区间 [{{ m.lower|number }}, {{ m.upper|number }}]{% else %}{{ "区间不可用" if n=="10" else "整体区间不可用" }}{% endif %}</small>{% endif %}</div>{% endfor %}</div>{% endif %}
 {% for note in a.notes %}<div class="notice">{{ note }}</div>{% endfor %}
 {% if n == '1' %}<p class="caption">三类自相关曲线集中展示在<a href="#{{ g.id }}-fact-6">第 6 项</a>。相关检验范围为前 {{ g.dependence_uncertainty.max_lag }} 个滞后。</p>
 {% elif n == '2' %}<img src="{{ g.images.density }}" alt="{{ g.asset_id }} {{ g.path_id }} 收益概率密度"><p class="caption">本路径收益 KDE；峰度直接由收益样本计算。</p>
@@ -84,8 +84,8 @@ table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;p
 </details>
 {% elif n == '9' %}<img src="{{ g.images.leverage }}" alt="{{ g.asset_id }} {{ g.path_id }} 收益与前后波动相关">{% set d = a.evidence.absolute.difference %}
 <p class="caption">正 lag 为未来波动，负 lag 为过去波动。虚线为两侧 lag 1–{{ d.k }} 的均值。绝对收益的未来减过去 D = {{ d.estimate|number }}{% if d.lower is not none %}，{{ "%g"|format(100*d.confidence_level) }}% {{ d.ci_method|upper }} 区间 [{{ d.lower|number }}, {{ d.upper|number }}]。{{ {"negative":"未来相关更低，经典时间不对称方向有支持。","positive":"未来相关更高，反向时间不对称有支持。","inconclusive":"时间方向差异证据不足。"}[a.time_asymmetry] }}{% else %}，差异区间不可用（{{ d.reason }}）。{% endif %}</p>
-{% elif n == '10' %}{% if g.images.volume is defined %}<img src="{{ g.images.volume }}" alt="{{ g.asset_id }} {{ g.path_id }} 成交量分组与绝对收益"><p class="caption">成交量单位：{{ g.volume_volatility.unit }}。上图保留同期关系。</p>{% endif %}
-{% if g.images.volume_lag is defined %}<h3>成交量与前后波动</h3><p>{{ a.lead_lag_summary }}</p>{% if a.lead_lag_reason %}<p class="caption">{{ a.lead_lag_reason }}</p>{% endif %}<img src="{{ g.images.volume_lag }}" alt="{{ g.asset_id }} {{ g.path_id }} 成交量与前后绝对收益和平方收益相关"><p class="caption">正 lag：成交量在前，波动在后；负 lag：波动在前，成交量在后；零：同一区间。阴影为单项 {{ "%g"|format(100*config.confidence_level) }}% {{ g.volume_lag.inference.ci_method|upper }} 区间；文字结论采用量价滞后家族校正，并要求两种波动指标方向一致{% if config.ci_method=="auto" and config.hac_bandwidth=="auto" %}，并核对全部带宽{% endif %}。相关不代表因果。</p>{% endif %}
+{% elif n == '10' %}{% if g.images.volume is defined %}<img src="{{ g.images.volume }}" alt="成交量分组与平均绝对收益"><p class="caption">每组标出有效配对数。{{ "成交笔数" if g.volume_volatility.measure == "trade_count" else "成交量单位" }}：{{ g.volume_volatility.unit }}。同期绝对收益的 Pearson 为主判据，Spearman 为秩相关对照。</p>{% endif %}
+{% if g.images.volume_lag is defined %}<img src="{{ g.images.volume_lag }}" alt="成交量与前后绝对收益和平方收益相关"><p class="caption">正 lag：成交量在前；负 lag：波动在前；零为同期。平方收益和各滞后相关仅作补充，时间先后不能确定因果。{% if a.lead_lag_reason %}逐点区间不可用：{{ a.lead_lag_reason }}。{% endif %}</p>{% endif %}
 {% elif n == '11' %}<img src="{{ g.images.timescale }}" alt="{{ g.asset_id }} {{ g.path_id }} 粗细波动先后关系"><p class="caption">一步为 {{ config.coarse_factor }} 个基础间隔。方向差 = 细在前相关 − 粗在前相关。</p>
 {% endif %}</section>{% endfor %}
 </article>{% endfor %}
