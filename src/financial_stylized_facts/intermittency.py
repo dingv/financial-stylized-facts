@@ -14,52 +14,156 @@ def fano(counts):
     return float(counts.var(ddof=1)/counts.mean()) if len(counts)>1 and counts.mean()>0 else None
 
 
+def waiting_summary(events, config):
+    """Only complete gaps enter the CCDF; keep the unobserved boundary spans separate."""
+    import pandas as pd
+    from scipy.stats import kurtosis
+
+    factor, unit = 1., config.observation_unit
+    if config.sampling == "grid":
+        sec = pd.Timedelta(config.frequency).total_seconds()
+        divisor, unit = (3600, "hours") if sec >= 3600 else (60, "minutes") if sec >= 60 else (1, "seconds")
+        factor = sec/divisor
+    gaps, edges = [], []
+    for segment, a in enumerate(events, 1):
+        indices = np.flatnonzero(a)
+        gaps.extend(np.diff(indices).tolist())
+        edges.append(dict(segment=segment, slots=len(a), events=len(indices),
+                          left_slots=int(indices[0]) if len(indices) else None,
+                          right_slots=int(len(a)-1-indices[-1]) if len(indices) else None,
+                          empty_segment_slots=0 if len(indices) else len(a)))
+    tau = np.asarray(gaps)*factor
+    support = np.unique(tau)
+    sorted_tau = np.sort(tau)
+    return dict(n=len(tau), unit=unit,units_per_slot=factor,clock=config.sampling,
+                intervals=tau.tolist(), boundaries=edges, mean=float(tau.mean()) if len(tau) else None,
+                median=float(np.median(tau)) if len(tau) else None,
+                excess_kurtosis=float(kurtosis(tau,bias=False)) if len(tau)>=4 and np.ptp(tau) else None,
+                observed=[dict(tau=float(t),survival=float(1-i/len(tau))) for t,i in
+                          zip(support,np.searchsorted(sorted_tau,support))],
+                reason=None if len(tau)>=2 else "同一连续段内完整等待间隔不足两个",
+                reference=[],reference_status="unavailable",reference_reps=0)
+
+
+def max_test(matrix, rows, alpha):
+    """Row zero is observed. All rows get the same centre, scale and maximum."""
+    center, scale = matrix.mean(axis=0), matrix.std(axis=0,ddof=1)
+    # An informative scale must retain variation when any row is treated as observed.
+    ordered = np.sort(matrix, axis=0)
+    active = (ordered[-1] - ordered[1] > 1e-12) & (ordered[-2] - ordered[0] > 1e-12)
+    for j,row in enumerate(rows):
+        draws = matrix[1:,j]
+        p = (1+np.count_nonzero(draws>=matrix[0,j]-1e-12))/len(matrix)
+        row.update(null_lower=float(np.quantile(draws,.025)),null_upper=float(np.quantile(draws,.975)),
+                   null_mean=float(draws.mean()),null_sd=float(draws.std(ddof=1)),pooled_mean=float(center[j]),pooled_sd=float(scale[j]),
+                   p_value=float(p),family_adjusted_p=min(1.,p*row["family_size"]))
+        if not active[j]:
+            row.update(status="degenerate_null",reason="随机参照无变异或仅由一个排列提供变异")
+        else:
+            row.update(status="computed",reason=None,reject=row["family_adjusted_p"]<=alpha)
+    if not np.any(active):
+        return dict(status="degenerate_null", reason="所有有效尺度的随机参照均退化")
+    z = (matrix[:,active]-center[active])/scale[active]
+    informative = [row for row,ok in zip(rows,active) if ok]
+    for j,row in enumerate(informative):
+        row["z"] = float(z[0,j])
+    maxima = z.max(axis=1)
+    p = (1+np.count_nonzero(maxima[1:]>=maxima[0]-1e-12))/len(matrix)
+    return dict(status="computed",reason=None,t=float(maxima[0]),p_value=float(p),
+                strongest_window=informative[int(z[0].argmax())]["window"],
+                null_maxima=maxima[1:].tolist())
+
+
 def intermittency_test(sampled, config, seed_key=''):
     arrays = [g.log_return.to_numpy(dtype=float) for _,g in continuous_segments(sampled)]
-    n = sum(map(len, arrays))
-    result = dict(status='insufficient_data', reason='至少需要 20 个完整窗口及 10 次极端事件',
-                  method='within_continuous_segment_permutation_fano', quantile=config.intermittency_quantile,
-                  threshold=None, threshold_definition='abs(return) > full_path_quantile_linear',
-                  null='event locations exchangeable within each retained continuous segment',
-                  reps=config.permutation_reps, family_size=len(config.intermittency_windows), rows=[],
-                  n=n, estimated_work=0, seed_key=seed_key)
-    if not n:
-        return result
-    threshold = float(np.quantile(np.abs(np.concatenate(arrays)), config.intermittency_quantile))
-    result['threshold'] = threshold
+    n = sum(map(len,arrays))
+    threshold = float(np.quantile(np.abs(np.concatenate(arrays)),config.intermittency_quantile)) if n else None
     events = [np.abs(a)>threshold for a in arrays]
-    result['total_events'] = sum(int(a.sum()) for a in events)
-    work=0
-    for window in config.intermittency_windows:
-        parts = [a[:len(a)//window*window] for a in events if len(a)>=window]
-        counts = np.concatenate([a.reshape(-1,window).sum(axis=1) for a in parts]) if parts else np.array([])
-        retained=sum(map(len,parts)); nevents=int(counts.sum())
-        row=dict(window=window,windows=len(counts),retained_returns=retained,omitted_returns=n-retained,
-                 events=nevents,fano=fano(counts),null_lower=None,null_upper=None,p_value=None,
-                 family_adjusted_p=None,reject=False,status='insufficient_data',reason=result['reason'])
-        result['rows'].append(row)
-        if len(counts)<20 or nevents<10 or row['fano'] is None:
-            continue
-        if not config.permutation_reps:
-            row.update(status='disabled',reason='置换检验已关闭');continue
-        estimate=retained*config.permutation_reps
-        work+=estimate
-        if work>config.permutation_max_work:
-            row.update(status='budget_exceeded',reason='达到逐路径置换工作量上限；本尺度未运行');continue
-        rng=np.random.default_rng(seed_for(config,seed_key,f'fano:{window}'))
-        null=np.empty(config.permutation_reps)
-        for b in range(len(null)):
-            shuffled=np.concatenate([rng.permutation(a).reshape(-1,window).sum(axis=1) for a in parts])
-            null[b]=fano(shuffled)
-        lo,hi=np.quantile(null,[.025,.975])
-        p=float((1+np.count_nonzero(null>=row['fano']-1e-12))/(len(null)+1))
-        adjusted=min(1.,p*result['family_size'])
-        row.update(status='computed',reason=None,null_lower=float(lo),null_upper=float(hi),
-                   p_value=p,family_adjusted_p=adjusted,reject=adjusted<=.05)
-        if np.ptp(null)<1e-12:
-            row.update(status='degenerate_null',reason='条件置换未改变计数离散程度，无法区分时间聚集',reject=False)
-    result['estimated_work']=work
-    computed=sum(r['status']=='computed' for r in result['rows'])
-    if computed:
-        result.update(status='computed' if computed==len(result['rows']) else 'partially_computed',reason=None)
+    waiting = waiting_summary(events,config)
+    reps = config.permutation_reps
+    windows = config.intermittency_windows
+    seed = int(seed_for(config,seed_key,"joint-fano").generate_state(1)[0])
+    alpha = round(1-config.confidence_level,14)
+    result = dict(status="insufficient_data",reason="至少需要 20 个完整窗口及 10 次保留事件",
+                  method="conditional_within_segment_max_z", quantile=config.intermittency_quantile,
+                  threshold=threshold,threshold_definition="abs(return) > full_path_quantile_linear",
+                  null="within-run exchangeability conditional on window eligibility",
+                  seed=seed,seed_key=seed_key,n=n,total_events=sum(int(a.sum()) for a in events),
+                  reps=reps,accepted=0,attempts=0,estimated_work=0,family_size=len(windows),
+                  eligible_windows=[],alpha=alpha,p_value=None,t=None,strongest_window=None,
+                  rows=[],waiting=waiting)
+    # Offsets predefine the same non-overlapping complete windows for every draw.
+    offset = np.cumsum([0]+[len(a) for a in arrays])
+    starts, relevant = [], []
+    for w in windows:
+        first = np.concatenate([lo+np.arange((hi-lo)//w)*w for lo,hi in zip(offset,offset[1:])]) if n else np.empty(0,int)
+        counts = np.concatenate([a[:len(a)//w*w].reshape(-1,w).sum(axis=1) for a in events]) if n else []
+        retained, ne = len(first)*w, int(np.sum(counts))
+        reasons = []
+        if len(first) < 20:
+            reasons.append(f"完整窗口 {len(first)} 个，至少需要 20 个")
+        if ne < 10:
+            reasons.append(f"窗口内有 {ne} 次事件，至少需要 10 次")
+        ready = not reasons
+        row = dict(window=w,windows=len(first),retained_returns=retained,omitted_returns=n-retained,
+                   events=ne,fano=fano(counts) if ready else None,status="eligible" if ready else "insufficient_data",
+                   reason="，".join(reasons) or None, family_size=len(windows),
+                   null_lower=None,null_upper=None,p_value=None,family_adjusted_p=None,reject=False,z=None)
+        result["rows"].append(row)
+        if len(first)>=20 and result["total_events"]>=10:
+            starts.append(first)
+            relevant.append(row)
+    eligible = [row for row in relevant if row["status"]=="eligible"]
+    result["eligible_windows"] = [row["window"] for row in eligible]
+    if result["total_events"] < 10:
+        result["reason"] = f"全路径只有 {result['total_events']} 次极端事件，至少需要 10 次"
+    if not eligible and waiting["n"]<2:
+        return result
+    cost = max(1,n+sum(map(len,starts))+waiting["n"])
+    max_attempts = config.permutation_max_work//cost
+    matrix = np.empty((min(reps,max_attempts)+1,len(eligible)))
+    matrix[0] = [row["fano"] for row in eligible]
+    # A bounded, fixed grid for the pointwise null envelope. The observed step curve is exact.
+    limit = max((len(a)-1 for a in arrays),default=1)
+    grid = np.unique(np.rint(np.geomspace(1,max(limit,1),min(limit,128))).astype(int))
+    refs = []
+    rng = np.random.default_rng(seed)
+    while result["accepted"]<reps and max_attempts>=reps and result["attempts"]<max_attempts:
+        count = min(max(1,min(64,200000//max(n,1))), reps-result["accepted"],max_attempts-result["attempts"])
+        shuffled = [rng.permuted(np.broadcast_to(a,(count,len(a))),axis=1) for a in events]
+        prefix = np.zeros((count,n+1),dtype=np.int64)
+        np.cumsum(np.concatenate(shuffled,axis=1),axis=1,out=prefix[:,1:])
+        accept = np.ones(count,bool)
+        columns = []
+        for row, first in zip(relevant,starts):
+            counts = prefix[:,first+row["window"]]-prefix[:,first]
+            totals = counts.sum(axis=1)
+            ready = row["status"]=="eligible"
+            accept &= (totals>=10)==ready
+            if ready:
+                columns.append(counts.var(axis=1,ddof=1)*len(first)/np.maximum(totals,1))
+        a,b = result["accepted"],result["accepted"]+int(accept.sum())
+        if columns:
+            matrix[1+a:1+b] = np.column_stack(columns)[accept]
+        if waiting["n"]>=2:
+            for i in np.flatnonzero(accept):
+                tau = np.sort(np.concatenate([np.diff(np.flatnonzero(part[i])) for part in shuffled]))
+                refs.append(1-np.searchsorted(tau,grid)/len(tau))
+        result.update(accepted=b,attempts=result["attempts"]+count)
+    result["estimated_work"] = result["attempts"]*cost
+    if not reps or result["accepted"]<reps:
+        status,reason = ("disabled","置换检验已关闭") if not reps else ("budget_exceeded","工作量上限不足以完成全部条件置换")
+        for row in eligible:
+            row.update(status=status,reason=reason)
+        if eligible:
+            result.update(status=status,reason=reason)
+        waiting.update(reference_status=status)
+        return result
+    if refs:
+        bands=np.quantile(refs,[.025,.5,.975],axis=0)
+        waiting.update(reference_status="computed",reference_reps=reps,reference=[
+            dict(tau=float(t*waiting["units_per_slot"]),lower=float(lo),median=float(mid),upper=float(hi))
+            for t,(lo,mid,hi) in zip(grid,bands.T)])
+    if eligible:
+        result.update(max_test(matrix,eligible,alpha))
     return result

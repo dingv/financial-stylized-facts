@@ -5,9 +5,12 @@
 | [Cont (2001), Empirical properties of asset returns: stylized facts and statistical issues](https://doi.org/10.1080/713665670) | 11 项典型事实的研究框架 |
 | [Ratliff-Crain et al. (2025), Revisiting Cont’s stylized facts for modern stock markets](https://doi.org/10.1080/14697688.2025.2530637)；[开放预印本 v2](https://arxiv.org/abs/2311.07738v2) | 多事实联合评估、杠杆效应、粗细尺度方向 |
 | [Li et al. (2025), MarS: a Financial Market Simulation Engine Powered by Generative Foundation Model](https://arxiv.org/abs/2409.07486)；[开源评估代码](https://github.com/microsoft/MarS/blob/main/market_simulation/examples/report_stylized_facts.py) | 极端事件 Fano、波动标准化的评估思路 |
+| [Yamasaki et al. (2005), Scaling and memory in volatility return intervals in financial markets](https://doi.org/10.1073/pnas.0502613102) | 波动超阈事件的等待间隔及其时间结构 |
 | [Newey & West (1987)](https://doi.org/10.2307/1913610) | Bartlett HAC 协方差 |
 | [Lo (1991), Long-Term Memory in Stock Market Prices](https://doi.org/10.2307/2938368)；[Gould, Porter & Howison (2016), Appendix B.3](https://people.maths.ox.ac.uk/porterm/papers/long-memory-published.pdf) | 修正 R/S 与短期依赖检验 |
 | [Jensen, Johansen & Simonsen, Inverse Statistics in Economics](https://arxiv.org/abs/cond-mat/0211039) | 对称收益阈值的首达时间 |
+
+第 5 项沿用 Cont 的间歇性研究问题。Ratliff-Crain 等正式发表版第 3.5 节和表 3 使用极端事件计数的 Fano，表 A1 和图 A13、A14 补充讨论等待间隔及阈值。MarS 的开源示例按 60 分钟计数。本库新增的是八档窗口共享同一排列的最大统计量检验。
 
 这些文献提供研究问题和方法依据；本库的估计量、采样和默认参数见[统计方法](methods.md)，不代表逐项照搬某篇文章的全部设置。
 

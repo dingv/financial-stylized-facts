@@ -561,6 +561,11 @@ def _diagnostic_plots(sampled, diagnostics, rms, config, directory, group_id):
         ax.plot(frame["timestamp"], values, color="#598778", linewidth=1)
     if not any(np.isfinite(a).any() for a in rms):
         ax.text(.5, .5, "No complete rolling window", transform=ax.transAxes, ha="center")
+    test = diagnostics["intermittency"]["inference"]
+    if test["threshold"] is not None:
+        times = sampled.loc[sampled.log_return.abs()>test["threshold"],"timestamp"]
+        ax.plot(times, np.full(len(times),.025), "|", transform=ax.get_xaxis_transform(),
+                color="#c77d55", alpha=.55, markersize=5, markeredgewidth=.8)
     locator = mdates.AutoDateLocator(minticks=3, maxticks=6)
     ax.xaxis.set_major_locator(locator)
     ax.xaxis.set_major_formatter(mdates.ConciseDateFormatter(locator))
@@ -617,16 +622,43 @@ def _absolute_decay_plot(primary, directory, group_id):
 def _evidence_plots(diagnostics, config, directory, group_id):
     paths,images={},{}
     fig=_figure(height=3.2);ax=fig.subplots()
-    rows=[r for r in diagnostics['intermittency']['inference']['rows'] if r['status']=='computed']
+    test = diagnostics["intermittency"]["inference"]
+    rows = [r for r in test["rows"] if r["fano"] is not None]
+    ax.axhline(1,color="#66717e",ls="--",lw=1,label="Poisson reference")
     if rows:
-        x=[r['window'] for r in rows]
-        ax.fill_between(x,[r['null_lower'] for r in rows],[r['null_upper'] for r in rows],color='#dce7ef',label='95% random-order reference')
-        ax.plot(x,[r['fano'] for r in rows],'o-',color='#2563a6',label='Observed')
+        x = [r["window"] for r in rows]
+        bounds = np.array([(r["null_lower"],r["null_upper"]) for r in rows],float)
+        if np.isfinite(bounds).any():
+            ax.fill_between(x,bounds[:,0],bounds[:,1],color="#dce7ef",label="95% permutation reference")
+            if len(rows)==1:
+                ax.vlines(x,bounds[:,0],bounds[:,1],color="#93aabd")
+        ax.plot(x,[r["fano"] for r in rows],"o-",color="#2563a6",label="Observed")
         ax.legend(frameon=False,fontsize=9)
     else:
-        ax.text(.5,.5,'Permutation test unavailable; see reason',transform=ax.transAxes,ha='center')
-    ax.set(xlabel='Window (base return observations)',ylabel='Count variance / mean',title='Extreme-event concentration')
-    _style(ax);paths['fano']=f'figures/{group_id}-fano.png';images['fano']=_save(fig,directory/paths['fano'])
+        ax.text(.5,.6,"Insufficient complete windows or events",transform=ax.transAxes,ha="center")
+    ax.set_xticks(config.intermittency_windows)
+    ax.set(xlabel="Window size (base intervals)",ylabel="Fano factor")
+    _style(ax);paths["fano"]=f"figures/{group_id}-fano.png";images["fano"]=_save(fig,directory/paths["fano"])
+    wait = test["waiting"]
+    if wait["n"]>=2:
+        fig=_figure(height=3.2)
+        ax=fig.subplots()
+        obs=wait["observed"]
+        slot = wait["units_per_slot"]
+        end = max(obs[-1]["tau"] + slot, wait["reference"][-1]["tau"] if wait["reference"] else 0)
+        ax.step([slot, *[v["tau"] for v in obs], end],
+                [1., *[v["survival"] for v in obs], 0.], where="pre",
+                color="#2563a6", label=f"Observed (n={wait['n']})")
+        ref=wait["reference"]
+        if ref:
+            x=[v["tau"] for v in ref]
+            ax.fill_between(x,[v["lower"] for v in ref],[v["upper"] for v in ref],
+                            step="pre",color="#dce7ef",label="95% permutation reference")
+            ax.step(x,[v["median"] for v in ref],where="pre",ls="--",color="#637b68",label="Permutation median")
+        unit = {"available-price-observation": "available quote intervals"}.get(wait["unit"], wait["unit"])
+        ax.set(xscale="log",xlabel=f"Waiting time ({unit})",ylabel="P(wait ≥ t)",ylim=(-.025,1.05))
+        ax.legend(frameon=False,fontsize=9);_style(ax)
+        paths["waiting"]=f"figures/{group_id}-waiting.png";images["waiting"]=_save(fig,directory/paths["waiting"])
     fig=_figure(height=3.5);axes=fig.subplots(1,2)
     vp = diagnostics["volatility_persistence"]
     primary_paths, primary_images = _absolute_decay_plot(vp["loglog_decay"], directory, group_id)
@@ -946,6 +978,24 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
     serialized = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False)
     (output_dir / "results.json").write_text(serialized, encoding="utf-8")
     pd.DataFrame(assessment_rows).to_csv(output_dir / "assessment.csv", index=False)
+    global_rows, wait_rows, ccdf_rows, gap_rows, boundary_rows, null_rows = [], [], [], [], [], []
+    for g in result["groups"]:
+        keys = dict(asset_id=g["asset_id"],path_id=g["path_id"])
+        info = g["intermittency"]["inference"]
+        wait = info["waiting"]
+        global_rows.append({**keys,**{k:v for k,v in info.items() if k not in ("rows","waiting","null_maxima")}})
+        wait_rows.append({**keys,**{k:v for k,v in wait.items() if k not in ("intervals","boundaries","observed","reference")}})
+        gap_rows.extend({**keys,"tau":v,"unit":wait["unit"]} for v in wait["intervals"])
+        boundary_rows.extend({**keys,**v} for v in wait["boundaries"])
+        for kind in ("observed","reference"):
+            ccdf_rows.extend({**keys,"kind":kind,**v} for v in wait[kind])
+        null_rows.extend({**keys,"rep":i,"t":v} for i,v in enumerate(info.get("null_maxima",[]),1))
+    for name, records, fields in [
+        ("intermittency_global",global_rows,[]),("waiting_summary",wait_rows,[]),
+        ("waiting_intervals",gap_rows,["tau","unit"]),("waiting_boundaries",boundary_rows,["segment","slots","events","left_slots","right_slots","empty_segment_slots"]),
+        ("waiting_ccdf",ccdf_rows,["kind","tau","survival","lower","median","upper"]),
+        ("intermittency_null",null_rows,["rep","t"])]:
+        pd.DataFrame(records,columns=["asset_id","path_id",*fields] if fields else None).to_csv(output_dir/f"{name}.csv",index=False)
     pd.DataFrame(fano_rows).to_csv(output_dir/'intermittency.csv',index=False)
     pd.DataFrame(reference_rows).to_csv(output_dir/'conditional_inference.csv',index=False)
     decay_results, beta_draws = [], []

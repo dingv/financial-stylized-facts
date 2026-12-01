@@ -150,11 +150,15 @@ def test_assessment_uses_tests_and_keeps_uncertainty_visible():
     from tests.test_assessment import example
     from financial_stylized_facts.assessment import assess
     g,c=example()
-    g['intermittency']['inference']={'status':'computed','total_events':30,'rows':[
-        {'status':'computed','window':w,'reject':w!=10,'family_adjusted_p':.01 if w!=10 else .5} for w in (10,30,60)]}
-    assert assess(g,c)['by_fact']['5']['conclusion']=='supported'
-    g['intermittency']['inference']['rows'][1]['reject']=False
-    assert assess(g,c)['by_fact']['5']['conclusion']=='indicative'
+    info = g["intermittency"]["inference"] = dict(status="computed",total_events=30,rows=[
+        dict(window=10,fano=1.4,reject=False),dict(window=30,fano=2.1,reject=False)],
+        quantile=.99,alpha=.05,t=2.7,strongest_window=10,p_value=.03)
+    result=assess(g,c)["by_fact"]["5"]
+    assert result["conclusion"]=="supported" and "30" in result["metrics"][0]["label"]
+    info["p_value"]=.1
+    assert assess(g,c)["by_fact"]["5"]["conclusion"]=="indicative"
+    info["t"]=-.1
+    assert assess(g,c)["by_fact"]["5"]["conclusion"]=="not_detected"
     original = assess(g,c)['by_fact']['8']
     g['volatility_persistence']['decay_comparison']={'status':'computed','rows':[
         dict(period='full',**compare_decay(curve('exponential'),1,100,1000)),

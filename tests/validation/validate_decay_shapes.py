@@ -31,7 +31,7 @@ def main():
         rng=np.random.default_rng(77100+i);r=rng.normal(size=2000)
         vol=np.ones(2000)*.2;vol[500:600]=3;r*=vol
         d=intermittency_test(sampled(r),c,str(i))
-        strong.append(sum(row['reject'] for row in d['rows'])>=2)
+        strong.append(d['p_value'] is not None and d['p_value']<=d['alpha'])
     result={'n_returns':8192,'trials':20,'seed_start':88200,'K':50,'rows':rows,
             'stable_counts':{name:sum(r['stable_slow_power_pattern'] for r in rows if r['case']==name) for name in cases},
             'fano_concentrated_volatility':{'trials':40,'n_returns':2000,'count':sum(strong)},

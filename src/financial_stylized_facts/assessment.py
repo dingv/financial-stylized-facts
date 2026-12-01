@@ -267,19 +267,28 @@ def assess(group, config):
 
     it = group["intermittency"]
     fi = it.get('inference', {})
-    tested = [r for r in fi.get('rows',[]) if r['status']=='computed']
-    significant = [r['window'] for r in tested if r['reject']]
-    if tested:
-        supported = len(significant)>=2
-        text = f"{len(significant)}/{len(fi['rows'])} 个预设窗口的极端事件计数比随机排列更集中（校正 p≤0.05）。"
-        add(5, 'supported' if supported else 'indicative' if significant else 'not_detected',
-            '极端波动集中出现' if supported else '局部集中迹象' if significant else '未检出超出随机排列的集中', text,
-            [metric('显著窗口数',len(significant)),metric('极端事件数',fi['total_events']),
-             metric('最小校正 p',min(r['family_adjusted_p'] for r in tested))],level='test',evidence=fi)
+    usable = [r for r in fi.get("rows",[]) if r.get("fano") is not None]
+    peak = max(usable,key=lambda r:r["fano"],default=None)
+    p = fi.get("p_value")
+    if p is None:
+        conclusion, label, level = "insufficient_data", "间歇性无法评估", "unavailable"
+        reason = fi.get("reason") or "没有可用的整体置换参照"
+        text = f"以绝对收益的 {100*fi['quantile']:g}% 分位数为阈值。{reason}。" if "quantile" in fi else reason
     else:
-        reasons = list(dict.fromkeys(r['reason'] for r in fi.get('rows',[]) if r.get('reason')))
-        add(5, 'insufficient_data', '间歇性检验不可用', '；'.join(reasons) or fi.get('reason') or '未运行极端事件置换检验。',
-            [metric('完整 RMS 窗口',it['rms_valid_windows'])],level='unavailable',evidence=fi)
+        if p <= fi["alpha"]:
+            conclusion, label, level = "supported", "间歇性有统计支持", "test"
+        elif fi["t"] > 0:
+            conclusion, label, level = "indicative", "有间歇性迹象", "descriptive"
+        else:
+            conclusion, label, level = "not_detected", "未检出极端事件集中", "test"
+        text = (f"绝对收益超过 {100*fi['quantile']:g}% 分位数的事件，在 {fi['strongest_window']} 个基础间隔"
+                f"的窗口相对随机参照偏离最大；整体置换 p={p:.4g}。")
+    peak_label = f"最大 Fano（窗口 {peak['window']}）" if peak else "最大 Fano"
+    add(5, conclusion, label, text,
+        [metric(peak_label,peak["fano"] if peak else None),metric("极端事件数",fi.get("total_events")),
+         metric("整体置换 p",p)],level=level,
+        evidence={k:v for k,v in fi.items() if k not in ("waiting","null_maxima")})
+    rows["5"].update(rule_id="sf5.max-fano.v1",inference_status=fi.get("status","unavailable"))
 
     means = group["dependence_uncertainty"].get("mean_acf")
     if means is None:

@@ -55,7 +55,7 @@ class AnalysisConfig:
     long_memory_max_windows: int = 128
     long_memory_max_work: int = 20000000
 
-    intermittency_windows: tuple[int, ...] = (10, 30, 60)
+    intermittency_windows: tuple[int, ...] = (10, 20, 30, 40, 50, 60, 80, 100)
     intermittency_quantile: float = .99
     permutation_reps: int = 999
     permutation_max_work: int = 20000000
@@ -108,8 +108,8 @@ class AnalysisConfig:
             raise ValueError("hac_bandwidth 为 0–1000 或 auto")
 
         windows = self.intermittency_windows
-        if not isinstance(windows, (list, tuple)) or not windows or len(windows)>6 or any(isinstance(w,bool) or not isinstance(w,Integral) or not 2<=w<=10000 for w in windows) or list(windows)!=sorted(set(windows)):
-            raise ValueError("intermittency_windows 为严格递增的 2–10000 整数，最多 6 项")
+        if not isinstance(windows, (list, tuple)) or not windows or len(windows)>8 or any(isinstance(w,bool) or not isinstance(w,Integral) or not 2<=w<=10000 for w in windows) or list(windows)!=sorted(set(windows)):
+            raise ValueError("intermittency_windows 为严格递增的 2–10000 整数，最多 8 项")
         if isinstance(self.intermittency_quantile,bool) or not isinstance(self.intermittency_quantile,Real) or not .9<=self.intermittency_quantile<1:
             raise ValueError("intermittency_quantile 必须在 [0.9,1) 内")
         for name in ["permutation_reps", "conditional_bootstrap_reps", "decay_bootstrap_reps"]:

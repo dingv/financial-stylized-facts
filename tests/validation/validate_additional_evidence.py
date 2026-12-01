@@ -35,7 +35,7 @@ def main():
             if label=='clustered_volatility':
                 r*=np.tile(np.r_[np.ones(200)*.2,np.ones(200)*3.],5)
             result=intermittency_test(sampled(r),c,str(i))
-            decisions.append(sum(row['reject'] for row in result['rows'])>=2)
+            decisions.append(result['p_value'] is not None and result['p_value']<=result['alpha'])
         output['cases']['fano_'+label]=rate(decisions)
         print(label,output['cases']['fano_'+label],flush=True)
     for student in [False,True]:

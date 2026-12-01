@@ -177,7 +177,9 @@ def test_conditional_report_exports_aligned_residuals(tmp_path):
     assert result["groups"][0]["asymmetry"]["uncertainty"]["metrics"] == ["skewness", "quantile_skewness"]
     text = (out/"index.html").read_text()
     assert "连续段 1" in text
-    assert text.count("data:image/png;base64,") == 17
+    assert text.count("data:image/png;base64,") == 18
+    card5=text.split('id="g0000-fact-5">',1)[1].split("</section>",1)[0]
+    assert card5.count("<img ")==3 and "<table" not in card5
     card = text.split('id="g0000-fact-3">', 1)[1].split("</section>", 1)[0]
     assert card.count("<img ") == 3 and "<table" not in card
     scales = pd.read_csv(out/"skewness_scales.csv")

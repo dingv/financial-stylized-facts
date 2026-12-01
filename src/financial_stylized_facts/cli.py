@@ -93,7 +93,7 @@ def main(argv=None):
     analyze.add_argument("--long-memory-min-points", type=int, default=512)
     analyze.add_argument("--long-memory-max-windows", type=int, default=128)
     analyze.add_argument("--long-memory-max-work", type=int, default=20000000)
-    analyze.add_argument("--intermittency-windows", type=int, nargs="+", default=[10,30,60])
+    analyze.add_argument("--intermittency-windows", type=int, nargs="+", default=list(AnalysisConfig.intermittency_windows))
     analyze.add_argument("--intermittency-quantile", type=float, default=.99)
     analyze.add_argument("--permutation-reps", type=int, default=999)
     analyze.add_argument("--permutation-max-work", type=int, default=20000000)
