@@ -129,21 +129,6 @@ def _directional_result(row, evidence, direction, alignment, basis):
         row["conclusion"] = "opposite_direction"
 
 
-def add_directional_assessments(rows, config):
-    """Interpret the existing estimates and intervals; never infer absence from p>.05."""
-    row = rows["11"]
-    if row["evidence_level"] == "unavailable" or row.get("inference_status") == "unavailable":
-        _directional_result(row, "unavailable", "undetermined", "not_evaluated", "coarse_fine_correlation_difference")
-        return
-    e = row["evidence"]
-    neg, pos = e["negative_lags"], e["positive_lags"]
-    direction = "mixed" if neg and pos else "coarse_leads_fine" if neg else "fine_leads_coarse" if pos else "undetermined"
-    state = "supported" if neg or pos else "not_detected" if e["complete"] and (config.ci_method != "auto" or not e["sensitive_lags"]) else "inconclusive"
-    alignment = "mixed" if neg and pos else "consistent" if neg else "opposite" if pos else "inconclusive"
-    _directional_result(row, state, direction, alignment, "coarse_fine_correlation_difference")
-    row["notes"].append("经典方向为粗波动在前的相关更强；方向结论仅覆盖取得区间支持的滞后，不代表因果。")
-
-
 def assess(group, config):
     """Return eleven independent records; statuses never mean pass/fail."""
     rows = {}
@@ -438,33 +423,43 @@ def assess(group, config):
         rows["10"].update(lead_lag_status=vl["inference"]["status"], lead_lag_reason=vl["inference"]["reason"])
 
     ts = group["timescale_asymmetry"]
-    ev = lag_evidence(group, config, "timescale", "difference")
-    row = next((x for x in ts["differences"] if x["lag"] == 1), {})
-    if row.get("difference") is None:
-        unavailable(11, ts.get("reason") or "粗细波动的配对不足或方差为零。")
+    from .timescale_inference import timescale_points
+    means = ts.get("means") or timescale_points(ts, config)
+    diff = means["difference"]
+    local = lag_evidence(group, config, "timescale", "difference")
+    d1 = next((r["difference"] for r in ts["differences"] if r["lag"] == 1), None)
+    if diff["status"] != "computed":
+        c, label = "insufficient_data", "数据不足或推断不可用"
+        state, direction, alignment = "unavailable", "undetermined", "not_evaluated"
+        text = diff["reason"] + "。"
+    elif diff["upper"] < 0:
+        c, label = "supported", "经典时间尺度不对称性有统计支持"
+        state, direction, alignment = "supported", "coarse_leads_fine", "consistent"
+        text = "整体区间全在零以下，粗波动在前的平均相关更强。"
+    elif diff["lower"] > 0:
+        c, label = "opposite_direction", "反向时间尺度不对称性有统计支持"
+        state, direction, alignment = "supported", "fine_leads_coarse", "opposite"
+        text = "整体区间全在零以上，细波动在前的平均相关更强。"
     else:
-        neg, pos = ev["negative_lags"], ev["positive_lags"]
-        c = "mixed" if neg and pos else "supported" if neg or pos else "insufficient_data" if ev.get("computed_lags",1)==0 else "inconclusive"
-        label = "方向随滞后变化" if neg and pos else "粗在前更强" if neg else "细在前更强" if pos else "尺度方向检验不可用" if c=="insufficient_data" else "方向差异证据不足"
-        text = f"每步 {lag_label(config, factor=config.coarse_factor)}。"
-        if neg:
-            text += f" lag {', '.join(map(str, neg))} 的区间支持粗波动在前更强。"
-        if pos:
-            text += f" lag {', '.join(map(str, pos))} 的区间支持细波动在前更强。"
-        if not (neg or pos):
-            text += " 主要检验尚未检出两种先后顺序的差异。"
-        add(11, c, label, text, [metric("相邻粗区间方向差", row["difference"])],
-            level="interval" if neg or pos else "descriptive", evidence=ev)
+        c, label = "inconclusive", "方向差异证据不足"
+        state, direction, alignment = "not_detected", "undetermined", "inconclusive"
+        text = "平均方向差的区间包含零，预设范围内的净方向尚不明确。"
+    main_metric = dict(metric("平均方向差 Mean D", diff["estimate"]), lower=diff["lower"],
+                       upper=diff["upper"], ci_method=diff["ci_method"].upper())
+    add(11, c, label, text, [main_metric, metric("相邻粗区间 D(1)", d1)],
+        level="unavailable" if state == "unavailable" else "interval",
+        evidence={"means": means, "local_lags": local})
+    rows["11"].update(rule_id="sf11.mean-timescale-difference.v1", inference_status=diff["status"],
+                      inference_reason=diff["reason"])
+    _directional_result(rows["11"], state, direction, alignment, "mean_coarse_fine_correlation_difference")
 
     for key,status in [('5',fi.get('status','not_computable')),('7',ct['status']),('8',primary['status'])]:
         rows[key]['computation_status']=status
     # Put the actual supporting lags beside the verdict, rather than letting a
     # lag-1 display value appear to be the evidence for a multi-lag conclusion.
-    for i, supporting in [(1, selected), (11, sorted(neg + pos) if row.get("difference") is not None else [])]:
-        rows[str(i)]["scope_note"] = "区间支持的 lag：" + ", ".join(map(str, supporting)) if supporting else ""
+    rows["1"]["scope_note"] = "区间支持的 lag：" + ", ".join(map(str, selected)) if selected else ""
     for i,e in [('1',lag_evidence(group,config,'acf','return')),
-                ('3',rows['3'].get('evidence',{})),
-                ('11',rows['11'].get('evidence',{}))]:
+                ('3',rows['3'].get('evidence',{}))]:
         rows[i]['inference_status']=e.get('inference_status','computed' if e.get('complete') else 'unavailable')
         if e.get('inference_status')=='unavailable':
             rows[i]['inference_reason']=e.get('reason') or '主要区间未满足样本或方差条件'
@@ -484,6 +479,5 @@ def assess(group, config):
                 rows[i]['stability_summary']=f'块长对照：{matches}/{len(ready)} 个可算方案方向一致。'
         if e.get('sensitivity'):
             rows[i]['stability']=e['sensitivity']
-    add_directional_assessments(rows, config)
     return {"rule_version": RULE_VERSION, "automatic_pass_fail": False,
             "method": "fixed_evidence_rules", "by_fact": dict(sorted(rows.items(), key=lambda x: int(x[0])))}

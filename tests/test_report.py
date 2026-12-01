@@ -104,6 +104,14 @@ def test_end_to_end_reports_are_separate_and_safe(tmp_path):
     assert result["coverage"][10]["status"] == "descriptive_and_interval_assessment"
     assert all(g["volume_volatility"]["status"] == "not_applicable" for g in result["groups"])
     assert len(pd.read_csv(out / "volume.csv")) == 2
+    mean_rows = pd.read_csv(out/"timescale_means.csv")
+    assert set(mean_rows.direction) == {"fine_leads_coarse", "coarse_leads_fine", "mean_difference"}
+    for group in result["groups"]:
+        diff = group["timescale_asymmetry"]["means"]["difference"]
+        exported = mean_rows[(mean_rows.path_id == group["path_id"]) & (mean_rows.direction == "mean_difference")].iloc[0]
+        assert exported.status == diff["status"]
+        assert exported.last_base_lag == diff["k"]*group["timescale_asymmetry"]["factor"]
+        assert (pd.isna(exported.estimate) if diff["estimate"] is None else exported.estimate == pytest.approx(diff["estimate"]))
     assert "coarse_factor" in pd.read_csv(out / "timescale.csv").columns
     with pytest.raises(FileExistsError):
         analyze_csv(p, out)

@@ -428,6 +428,16 @@ def _activity_plots(diagnostics, config, directory, group_id):
     for key, label, color in [("coarse_leads_fine", "Coarse earlier / fine later", "#2563a6"),
                                ("fine_leads_coarse", "Fine earlier / coarse later", "#c77d55")]:
         axes[0].plot(x, [np.nan if r[key] is None else r[key] for r in rows], color=color, label=label, linewidth=1.4)
+        side = "future" if key == "fine_leads_coarse" else "past"
+        mean = estimate["means"][side]
+        if mean["estimate"] is not None:
+            axes[0].plot([factor, mean["k"]*factor], [mean["estimate"]]*2, color=color, linestyle="--",
+                         marker="_" if mean["k"] == 1 else None, linewidth=1.5)
+    mean = estimate["means"]["difference"]
+    if mean["estimate"] is not None:
+        axes[1].plot([factor, mean["k"]*factor], [mean["estimate"]]*2, color="#356455", linestyle="--",
+                     marker="_" if mean["k"] == 1 else None, linewidth=1.5, label="Mean D")
+        axes[1].legend(frameon=False, fontsize=8, loc="lower right")
     axes[1].plot(x, [np.nan if r["difference"] is None else r["difference"] for r in rows], color="#598778", linewidth=1.4)
     _inference_band(axes[1], diagnostics["dependence_uncertainty"], "timescale", "difference", factor, "#598778")
     if estimate["status"] == "computed":
@@ -791,7 +801,7 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
     scale_ci_rows = []
     leverage_rows, persistence_rows = [], []
     skewness_rows = []
-    volume_rows, timescale_rows = [], []
+    volume_rows, timescale_rows, timescale_mean_rows = [], [], []
     volume_lag_rows, volume_lag_interval_rows = [], []
     conditional_rows = []
     uncertainty_rows = []
@@ -899,6 +909,11 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
                 state = lagged if destination is volume_lag_rows else lagged["inference"]
                 destination.append({"asset_id": asset, "path_id": path, "status": state["status"], "reason": state["reason"]})
         asym = diagnostics["timescale_asymmetry"]
+        for side, mean in asym["means"].items():
+            direction = {"future": "fine_leads_coarse", "past": "coarse_leads_fine", "difference": "mean_difference"}[side]
+            timescale_mean_rows.append({"asset_id": asset, "path_id": path, "direction": direction,
+                                        "coarse_factor": asym["factor"], "first_base_lag": asym["factor"],
+                                        "last_base_lag": mean["k"]*asym["factor"], **mean})
         for row in asym["differences"]:
             timescale_rows.append({"asset_id": asset, "path_id": path, "coarse_factor": asym["factor"],
                                    "separation_seconds": row["lag"]*asym["factor"]*pd.Timedelta(config.frequency).total_seconds() if config.sampling == "grid" else None,
@@ -1048,6 +1063,7 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
     pd.DataFrame(volume_rows, columns=["asset_id", "path_id", "proxy", "unit", "pearson", "spearman", "pair_count", "status", "rank_status"]).to_csv(output_dir/"volume.csv", index=False)
     pd.DataFrame(volume_lag_rows, columns=["asset_id", "path_id", "proxy", "unit", "lag", "lag_seconds", "observation_unit", "correlation", "pair_count", "status", "reason"]).to_csv(output_dir/"volume_lag.csv", index=False)
     pd.DataFrame(volume_lag_interval_rows, columns=["asset_id", "path_id", "proxy", "unit", "lag", "lag_seconds", "observation_unit", "bandwidth", "estimate", "pair_count", "standard_error", "lower", "upper", "familywise_lower", "familywise_upper", "status", "reason","ci_method","confidence_level","block_length","seed","bootstrap_samples","p_value","adjusted_p","adjustment","reject"]).to_csv(output_dir/"volume_lag_intervals.csv", index=False)
+    pd.DataFrame(timescale_mean_rows).to_csv(output_dir/"timescale_means.csv", index=False)
     pd.DataFrame(timescale_rows, columns=["asset_id", "path_id", "coarse_factor", "lag", "separation_seconds", "observation_unit", "fine_leads_coarse", "coarse_leads_fine", "difference", "forward_pairs", "reverse_pairs"]).to_csv(output_dir/"timescale.csv", index=False)
     pd.DataFrame(conditional_rows, columns=["asset_id", "path_id", "segment", "session_id", "start", "end", "n", "status", "reason", "n_evaluated", "optimizer_status", "raw_excess_kurtosis", "residual_excess_kurtosis", "mu", "omega", "alpha", "beta", "persistence", "flags"]).to_csv(output_dir/"conditional.csv", index=False)
     pd.DataFrame(uncertainty_rows, columns=["asset_id", "path_id", "block_length", "metric", "estimate", "lower", "upper", "bootstrap_se", "confidence_level", "valid_reps", "seed", "status", "reason","ci_method","bootstrap_samples","n"]).to_csv(output_dir/"uncertainty.csv", index=False)

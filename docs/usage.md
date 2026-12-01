@@ -71,6 +71,7 @@ fsf analyze prices.csv --output /tmp/multiscale-report \
 | `index.html` | 可独立复制、离线打开的图文报告 |
 | `absolute_decay.csv` | 绝对收益的逐滞后 Pearson 相关、配对数和逐点 95% 区间 |
 | `assessment.csv` | 与 HTML 一致的逐项结论、证据类型、关键数值和规则版本 |
+| `timescale_means.csv` | 第 11 项两种先后方向的平均相关与 Mean D，含粗／基础 lag 范围、区间和不可用原因；JSON 路径为 `groups[].timescale_asymmetry.means` |
 | `volume_lag.csv` | 成交量与前后绝对／平方收益相关、配对数及 lag 单位 |
 | `volume_lag_intervals.csv` | 量价滞后的逐点区间、家族校正区间和实际方法 |
 | `summary.csv` | 样本量、峰度、均值、标准差等摘要 |

@@ -45,7 +45,9 @@ def test_mixed_scale_intervals_and_descriptive_skew():
     (-1,'consistent','coarse_leads_fine'), (1,'opposite','fine_leads_coarse')])
 def test_timescale_direction_is_interpreted_with_correct_sign(sign, alignment, direction):
     g,c=example()
-    hac(g,c,'timescale','difference',lower=-.2 if sign<0 else .01,upper=-.01 if sign<0 else .2)
+    g["timescale_asymmetry"]["means"]["difference"].update(
+        estimate=sign*.1, lower=-.2 if sign < 0 else .01, upper=-.01 if sign < 0 else .2,
+        status="computed", reason=None)
     a=assess(g,c)['by_fact']['11']
     assert a['asymmetry_evidence']=='supported' and a['classical_alignment']==alignment
     assert a['direction']==direction
@@ -53,12 +55,16 @@ def test_timescale_direction_is_interpreted_with_correct_sign(sign, alignment, d
 
 
 def test_mixed_and_unavailable_directions_are_not_classical_support():
-    g,c=example(); hac(g,c,'timescale','difference',lower=-.2,upper=-.01)
+    g,c=example()
+    hac(g,c,'timescale','difference',lower=-.2,upper=-.01)
+    g["timescale_asymmetry"]["means"]["difference"].update(
+        estimate=0., lower=-.1, upper=.1, status="computed", reason=None)
     for r in g['dependence_uncertainty']['rows']:
         if r['lag']==2:
             r.update(familywise_lower=.01,familywise_upper=.2)
     a=assess(g,c)['by_fact']['11']
-    assert a['direction']=='mixed' and a['classical_alignment']=='mixed'
+    assert a["direction"] == "undetermined" and a["conclusion"] == "inconclusive"
+    assert a["evidence"]["local_lags"]["positive_lags"] and a["evidence"]["local_lags"]["negative_lags"]
     g,c=example([np.nan,0,0,0])
     for i in ['3','11']:
         a=assess(g,c)['by_fact'][i]

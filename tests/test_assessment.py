@@ -124,10 +124,10 @@ def test_negative_leverage_and_timescale_direction_are_not_confused():
     means = leverage_mean_points(g["leverage"], c)
     g["dependence_uncertainty"]["leverage_means"] = means
     means["absolute"]["future"].update(estimate=-.1, lower=-.2, upper=-.01, status="computed", reason=None)
-    hac(g,c,"timescale","difference",lower=-.2,upper=-.01)
+    g["timescale_asymmetry"]["means"]["difference"].update(estimate=-.1, lower=-.2, upper=-.01, status="computed", reason=None)
     a=assess(g,c)["by_fact"]
     assert a["9"]["conclusion"] == "supported" and a["9"]["time_asymmetry"] == "unavailable"
-    assert a["11"]["label"] == "粗在前更强"
+    assert a["11"]["label"] == "经典时间尺度不对称性有统计支持"
     # Neither local significance nor the squared proxy can reverse the primary verdict.
     hac(g,c,"leverage","absolute",lower=.1,upper=.2)
     means["squared"]["future"].update(estimate=.15, lower=.1, upper=.2)

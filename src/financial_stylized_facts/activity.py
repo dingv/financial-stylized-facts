@@ -99,7 +99,7 @@ def coarse_fine_blocks(segments, factor):
                    "discarded_return_slots": discarded}
 
 
-def timescale_asymmetry(segments, factor=30, max_lag=30, min_pairs=20):
+def timescale_asymmetry(segments, factor=30, max_lag=30, min_pairs=20, *, inference_config=None):
     """A(k)=corr(F_t,C_{t+k}); D(k)=A(k)-A(-k), k>0.
 
     Negative D means coarse-past/fine-future correlation is stronger than reverse.
@@ -135,11 +135,15 @@ def timescale_asymmetry(segments, factor=30, max_lag=30, min_pairs=20):
                             "fine_leads_coarse": forward["correlation"], "coarse_leads_fine": reverse["correlation"],
                             "forward_pairs": forward["pair_count"], "reverse_pairs": reverse["pair_count"]})
     computed = any(r["difference"] is not None for r in differences)
-    return {"status": "computed" if computed else "not_computable",
+    result = {"status": "computed" if computed else "not_computable",
             "reason": None if computed else "完整粗尺度区间配对不足，或区间波动没有变化",
             "factor": factor, "quality": quality, "correlations": rows, "differences": differences,
             "definition": "C=abs(sum r); F=mean(abs r); A(k)=corr(F_t,C_(t+k)); D(k)=A(k)-A(-k)",
             "estimator": "lag_specific_pairwise_pearson", "uncertainty": "not_implemented"}
+    if inference_config is not None:
+        from .timescale_inference import timescale_means
+        result["means"] = timescale_means(result, pairs, inference_config)
+    return result
 
 
 def activity_diagnostics(sampled, config):
@@ -147,4 +151,5 @@ def activity_diagnostics(sampled, config):
     segments = [g["log_return"].to_numpy(dtype=float)[1:]
                 for _, g in sampled.groupby("session_id", sort=False)]
     return {"volume_volatility": volume_diagnostics(sampled, config),
-            "timescale_asymmetry": timescale_asymmetry(segments, config.coarse_factor, config.max_lag, config.min_pairs)}
+            "timescale_asymmetry": timescale_asymmetry(segments, config.coarse_factor, config.max_lag, config.min_pairs,
+                                                      inference_config=config)}

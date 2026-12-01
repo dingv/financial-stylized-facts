@@ -167,17 +167,17 @@ corr(r[t], |r[t+k]|) 或 corr(r[t], r[t+k]²), k > 0
 D(k) = corr(F[t], C[t+k]) − corr(C[t], F[t+k])
 ```
 
-粗尺度看整段净变化，细尺度看段内每一步的变化大小。若 `D(k)<0`，粗波动在前的相关更强；若大于 0，细波动在前更强。区间跨零时，先后方向差异尚不明确。两种符号在不同滞后分别有支持时，总览注明方向随滞后变化。
+粗尺度看整段净变化，细尺度看段内每一步的变化大小。左图蓝线是粗波动在前，橙线是细波动在前。右图用橙线减蓝线得到各 lag 的方向差，负值是经典方向。虚线给出主要范围内的平均值。
 
-经典方向是粗波动在前更强：获得负向区间支持时 `classical_alignment=consistent`；仅有正向支持时为 `opposite`，`conclusion=opposite_direction`；不同滞后有相反方向支持时为 `mixed`。没有一致证据时为 `inconclusive`。
+主判据 Mean D 是预设粗 lag 1–K 的平均方向差。比如粗窗口是 5 个基础观测，K=10 时，整体检验覆盖相隔 5–50 个基础观测的配对。整体区间全在零以下，说明粗波动在前的平均相关更强。区间全在零以上支持反向，包含零表示净方向证据不足。样本太少或无法估计区间时，报告给出具体原因。
 
-这里一步是一个粗区间。例如基础一分钟、`m=30` 时，lag 2 表示两个粗区间相隔一小时。它不是价格变化随时间间隔的幂律缩放检验。
+相邻粗区间 D(1) 和逐 lag 曲线帮助观察局部结构。例如前几个 lag 为负、较远的 lag 为正时，Mean D 可能接近零。相关性的时间顺序无法直接证明预测能力。
 
 ## 区间怎样参与结论
 
 **分布和量价指标**采用连续有效段内的循环区块重采样。默认每种块长重复 399 次，块长为 10、20、40，得到单项 95% 百分位区间。每次重算均值、标准差和对应指标。保留每个方案，不选最有利的块长。
 
-**时间相关指标**默认按样本量确定 HAC 带宽。逐 lag 检验按预设代理／方向做多重校正；第 6 项单独评估平均 ACF，第 9 项单独评估平均杠杆相关。其他带宽用于稳定性对照，不要求每个辅助方案都显著。杠杆效应主要看未来绝对收益，平方收益另列对照。
+**时间相关指标**默认按样本量确定 HAC 带宽。逐 lag 检验按预设代理／方向做多重校正；第 6 项单独评估平均 ACF，第 9 项单独评估平均杠杆相关，第 11 项评估平均尺度方向差。其他带宽用于稳定性对照，不要求每个辅助方案都显著。杠杆效应主要看未来绝对收益，平方收益另列对照。
 
 **涨跌不对称**按持有期读取普通偏度区间；所列方向只覆盖取得区间支持的尺度，不能解读为跨尺度联合检验。
 
@@ -196,7 +196,7 @@ for group in result["groups"]:
 
 `assessment.csv` 与 HTML 使用同一份结果。`conclusion` 表示具体结论，`evidence_level` 表示区间、模拟检验、模型比较、描述或不可评估，`computation_status` 表示底层计算状态，`inference_status` 单独记录主要推断是否完成，`rule_id` 标识规则版本。不要把所有 `supported` 加起来当作市场总分；例如第 1 项“检出相关”恰好指出与低线性相关事实的差异。
 
-第 3、11 项另提供 `asymmetry_evidence`（`supported/not_detected/inconclusive/unavailable`）、`direction`、`classical_alignment`（`consistent/opposite/mixed/inconclusive/not_evaluated`）及 `directional_basis`。`not_detected` 指区间未检出，不等于证明对称。第 3 项的 `direction` 指逐尺度普通偏度区间支持的方向，证据强弱必须同时读取；第 11 项的方向基于取得支持的滞后。各项规则标识见 `rule_id`。
+第 3、11 项另提供 `asymmetry_evidence`（`supported/not_detected/inconclusive/unavailable`）、`direction`、`classical_alignment`（`consistent/opposite/mixed/inconclusive/not_evaluated`）及 `directional_basis`。`not_detected` 指区间未检出，不等于证明对称。第 3 项的 `direction` 指逐尺度普通偏度区间支持的方向，证据强弱必须同时读取；第 11 项的方向基于 Mean D 的整体区间。各项规则标识见 `rule_id`。
 
 各项原始统计、区间、样本量和原因保存在 `results.json` 与对应 CSV；旧版 `findings` 和 `observations.csv` 仍保留，便于已有代码继续使用。新增三项证据的明细分别见 `intermittency.csv`、`conditional_inference.csv`、`decay_models.csv`。
 

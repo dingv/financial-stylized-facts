@@ -279,40 +279,45 @@ def leverage_intervals(runs, means, config, *, local_rows=None, primary_rows=Non
     runs = _scaled(runs)
     masks = [np.ones(len(a), dtype=bool) for a in runs]
     for proxy, transform in (("absolute", np.abs), ("squared", np.square)):
-        rows = means[proxy]
-        k = rows["future"]["k"]
-        totals = {side: [np.zeros_like(a) for a in runs] for side in ("future", "past")
-                  if rows[side]["estimate"] is not None and rows[side]["status"] != "resource_limit"}
-        volatility = [transform(a) for a in runs]
-        for lag in (*range(-k, 0), *range(1, k+1)):
-            estimate, scores, n = pearson_influence(runs, volatility, lag)
-            if primary_rows is not None:
-                primary_rows.append(primary_interval(estimate, scores, n, family="leverage", proxy=proxy,
-                                                     lag=lag, config=config, masks=masks))
-                if config.include_hac_sensitivity:
-                    local_rows.extend(interval_rows(estimate, scores, n, family="leverage", proxy=proxy,
-                                                    lag=lag, config=config))
-            side = "future" if lag > 0 else "past"
-            if side not in totals:
-                continue
-            if estimate is None:
-                del totals[side]
-                rows[side].update(status="not_computable", reason="配对方差退化，无法计算影响贡献")
-                continue
-            for total, score in zip(totals[side], scores):
-                if lag > 0:
-                    total += score
-                else:
-                    # pearson_influence indexes the later return for a negative lag.
-                    total[:lag] += score[-lag:]
-        if "future" in totals and "past" in totals:
-            totals["difference"] = [f-p for f,p in zip(totals["future"], totals["past"])]
-        elif rows["difference"]["estimate"] is not None and rows["difference"]["status"] != "resource_limit":
-            rows["difference"]["reason"] = "有一侧的整体影响贡献不可用"
-        # A common family seed gives both sides and their contrast the same block weights.
-        for side, scores in totals.items():
-            bounds = (-2., 2.) if side == "difference" else (-1., 1.)
-            joint_mean_interval(rows[side], scores, masks, config, family="leverage_mean", bounds=bounds)
+        signed_mean_intervals(runs, [transform(a) for a in runs], masks, means[proxy], config,
+                              family="leverage", proxy=proxy, local_rows=local_rows, primary_rows=primary_rows)
+
+
+def signed_mean_intervals(runs, volatility, masks, rows, config, *, family, proxy,
+                          local_rows=None, primary_rows=None):
+    """Align both orientations on their earlier slot before taking a cross-lag contrast."""
+    k = rows["future"]["k"]
+    totals = {side: [np.zeros_like(a) for a in runs] for side in ("future", "past")
+              if rows[side]["estimate"] is not None and rows[side]["status"] != "resource_limit"}
+    for lag in (*range(-k, 0), *range(1, k+1)):
+        estimate, scores, n = pearson_influence(runs, volatility, lag)
+        if primary_rows is not None:
+            primary_rows.append(primary_interval(estimate, scores, n, family=family, proxy=proxy,
+                                                 lag=lag, config=config, masks=masks))
+            if config.include_hac_sensitivity:
+                local_rows.extend(interval_rows(estimate, scores, n, family=family, proxy=proxy,
+                                                lag=lag, config=config))
+        side = "future" if lag > 0 else "past"
+        if side not in totals:
+            continue
+        if estimate is None:
+            del totals[side]
+            rows[side].update(status="not_computable", reason="配对方差退化，无法计算影响贡献")
+            continue
+        for total, score in zip(totals[side], scores):
+            if lag > 0:
+                total += score
+            else:
+                # pearson_influence indexes the later return for a negative lag.
+                total[:lag] += score[-lag:]
+    if "future" in totals and "past" in totals:
+        totals["difference"] = [f-p for f,p in zip(totals["future"], totals["past"])]
+    elif rows["difference"]["estimate"] is not None and rows["difference"]["status"] != "resource_limit":
+        rows["difference"]["reason"] = "有一侧的整体影响贡献不可用"
+    # A common family seed gives both sides and their contrast the same block weights.
+    for side, scores in totals.items():
+        bounds = (-2., 2.) if side == "difference" else (-1., 1.)
+        joint_mean_interval(rows[side], scores, masks, config, family=family+"_mean", bounds=bounds)
 
 
 def dependence_uncertainty(sampled, config, acfs=None, leverage=None):
