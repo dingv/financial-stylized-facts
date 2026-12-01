@@ -94,7 +94,9 @@ def main(argv=None):
     analyze.add_argument("--long-memory-max-windows", type=int, default=128)
     analyze.add_argument("--long-memory-max-work", type=int, default=20000000)
     analyze.add_argument("--intermittency-windows", type=int, nargs="+", default=list(AnalysisConfig.intermittency_windows))
-    analyze.add_argument("--intermittency-quantile", type=float, default=.99)
+    analyze.add_argument("--intermittency-quantile", type=lambda s: s if s == "auto" else float(s),
+                         default=AnalysisConfig.intermittency_quantile, metavar="auto|Q",
+                         help="默认 auto 依次尝试 99%%、97.5%%、95%%；指定数值则固定阈值")
     analyze.add_argument("--permutation-reps", type=int, default=999)
     analyze.add_argument("--permutation-max-work", type=int, default=20000000)
     analyze.add_argument("--decay-bootstrap-reps", type=int, default=1000)

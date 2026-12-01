@@ -56,7 +56,7 @@ class AnalysisConfig:
     long_memory_max_work: int = 20000000
 
     intermittency_windows: tuple[int, ...] = (10, 20, 30, 40, 50, 60, 80, 100)
-    intermittency_quantile: float = .99
+    intermittency_quantile: float | str = "auto"
     permutation_reps: int = 999
     permutation_max_work: int = 20000000
     conditional_bootstrap_reps: int = 199
@@ -110,8 +110,11 @@ class AnalysisConfig:
         windows = self.intermittency_windows
         if not isinstance(windows, (list, tuple)) or not windows or len(windows)>8 or any(isinstance(w,bool) or not isinstance(w,Integral) or not 2<=w<=10000 for w in windows) or list(windows)!=sorted(set(windows)):
             raise ValueError("intermittency_windows 为严格递增的 2–10000 整数，最多 8 项")
-        if isinstance(self.intermittency_quantile,bool) or not isinstance(self.intermittency_quantile,Real) or not .9<=self.intermittency_quantile<1:
-            raise ValueError("intermittency_quantile 必须在 [0.9,1) 内")
+        quantile = self.intermittency_quantile
+        if not (isinstance(quantile, str) and quantile == "auto") and not (
+            isinstance(quantile, Real) and not isinstance(quantile, bool) and .9 <= quantile < 1
+        ):
+            raise ValueError("intermittency_quantile 应为 auto 或 [0.9, 1) 内的分位数")
         for name in ["permutation_reps", "conditional_bootstrap_reps", "decay_bootstrap_reps"]:
             value = getattr(self,name)
             if isinstance(value,bool) or not isinstance(value,Integral) or (value != 0 and not 99<=value<=9999):

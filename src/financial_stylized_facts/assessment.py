@@ -273,7 +273,7 @@ def assess(group, config):
     if p is None:
         conclusion, label, level = "insufficient_data", "间歇性无法评估", "unavailable"
         reason = fi.get("reason") or "没有可用的整体置换参照"
-        text = f"以绝对收益的 {100*fi['quantile']:g}% 分位数为阈值。{reason}。" if "quantile" in fi else reason
+        text = f"以绝对收益的 {100*fi['quantile']:g}% 分位数为阈值。{reason}。" if fi.get("quantile") is not None else reason
     else:
         if p <= fi["alpha"]:
             conclusion, label, level = "supported", "间歇性有统计支持", "test"

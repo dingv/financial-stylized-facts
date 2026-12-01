@@ -32,7 +32,9 @@ def test_end_to_end_reports_are_separate_and_safe(tmp_path):
     text = (out / "index.html").read_text()
     assert '<script>alert("x")</script>' not in text
     assert "&lt;script&gt;" in text
-    assert text.count("data:image/png;base64,") == 26
+    # The short Gaussian path has enough gaps for the supplemental CCDF; the constant path has none.
+    assert ["waiting" in g["figures"] for g in result["groups"]] == [False, True]
+    assert text.count("data:image/png;base64,") == 27
     assert "path-select" in text and "评估总览" in text
     numerical = (out / "results.json").read_text()
     assert "NaN" not in numerical and "Infinity" not in numerical
@@ -66,7 +68,7 @@ def test_end_to_end_reports_are_separate_and_safe(tmp_path):
     assert "通用教学文档" in text
     assert all(len(g["findings"]["by_fact"]) == 11 for g in result["groups"])
     assert result["groups"][0]["findings"]["by_fact"]["2"]["status"] == "zero_variance"
-    assert len(list((out / "figures").glob("*.png"))) == 28
+    assert len(list((out / "figures").glob("*.png"))) == 29
     tail = pd.read_csv(out/"tail_diagnostics.csv")
     assert set(tail.path_id) == {"constant", "gauss"}
     assert tail[tail.path_id == "constant"].status.eq("zero_variance").all()
@@ -119,7 +121,7 @@ def test_cli_accepts_scale_window_and_threshold_settings(tmp_path):
                            "--ci-method","mbb","--block-length","cube_root","--bootstrap-samples","200",
                            "--confidence-level",".90","--lag-adjustment","bonferroni",
                            "--output", str(out), "--frequency", "1min", "--aggregation-factors", "1", "3", "6",
-                           "--rms-window", "4", "--burst-threshold", "2", "--volatility-max-lag", "40",
+                           "--intermittency-quantile", ".96", "--rms-window", "4", "--burst-threshold", "2", "--volatility-max-lag", "40",
                            "--stability-blocks", "3", "--volume-kind", "interval", "--volume-unit", "shares",
                            "--coarse-factor", "3", "--min-pairs", "4"], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
@@ -127,6 +129,7 @@ def test_cli_accepts_scale_window_and_threshold_settings(tmp_path):
     assert result["config"]["ci_method"] == "mbb" and result["config"]["confidence_level"] == .9
     assert result["config"]["aggregation_factors"] == [1, 3, 6]
     assert [r["n"] for r in result["groups"][0]["aggregation"]["scales"]] == [60, 20, 10]
+    assert result["groups"][0]["intermittency"]["inference"]["quantile"] == .96
     assert result["groups"][0]["intermittency"]["window"] == 4
     assert len(result["groups"][0]["volatility_persistence"]["blocks"]) == 3
     assert result["groups"][0]["volume_volatility"]["n"] == 60
@@ -144,7 +147,7 @@ def test_cli_accepts_scale_window_and_threshold_settings(tmp_path):
     assert set(intervals.proxy) == {'absolute','squared'}
     assert '正 lag：成交量在前' in (out/'index.html').read_text()
     assert result["groups"][0]["timescale_asymmetry"]["status"] == "computed"
-    assert (out/"index.html").read_text().count("data:image/png;base64,") == 16
+    assert (out/"index.html").read_text().count("data:image/png;base64,") == 17
     assert not result["groups"][0]["pareto"]["scales"]
     assert pd.read_csv(out/"timescale.csv").separation_seconds.iloc[0] == 180
 
@@ -179,7 +182,10 @@ def test_conditional_report_exports_aligned_residuals(tmp_path):
     assert "连续段 1" in text
     assert text.count("data:image/png;base64,") == 18
     card5=text.split('id="g0000-fact-5">',1)[1].split("</section>",1)[0]
-    assert card5.count("<img ")==3 and "<table" not in card5
+    main, supplement = card5.split("<details>", 1)
+    assert main.count("<img ") == 2 and "<table" not in card5
+    assert supplement.startswith("<summary>补充结果") and supplement.count("<img ") == 1
+    assert "等待时间的经验及随机参照 CCDF" in supplement.split("</details>")[0]
     card = text.split('id="g0000-fact-3">', 1)[1].split("</section>", 1)[0]
     assert card.count("<img ") == 3 and "<table" not in card
     scales = pd.read_csv(out/"skewness_scales.csv")

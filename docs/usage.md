@@ -94,7 +94,9 @@ for group in result["groups"]:
 
 三项证据输出：`intermittency.csv`（各窗口 Fano、校正 p、覆盖）、`conditional_inference.csv`（各段残差模拟参照和模型检查）、`decay_models.csv`（各时间段/范围的两模型参数、误差和偏好）。
 
-相关参数：`--intermittency-windows 10 20 30 40 50 60 80 100`、`--intermittency-quantile .99`、`--permutation-reps 999`、`--conditional-bootstrap-reps 199`。次数设为 0 可关闭相应随机参照。资源上限为 `--permutation-max-work 20000000`、`--conditional-bootstrap-max-work 2000000`，按每条路径分别计；完整原因保存在 JSON。
+第 5 项默认使用 `AnalysisConfig(intermittency_quantile="auto")`。固定阈值可用 `fsf analyze ... --intermittency-quantile 0.99` 或 `AnalysisConfig(intermittency_quantile=0.99)`，数值范围为 [0.9, 1)。旧转换清单中的数值按固定阈值处理。真实与模拟市场宜固定同一分位数；使用 auto 时先核对最终分位数。JSON 及 `intermittency_global.csv` 记录请求值、实际分位数、尝试过的阈值与事件数，以及选择原因。
+
+相关参数：`--intermittency-windows 10 20 30 40 50 60 80 100`、`--intermittency-quantile auto`、`--permutation-reps 999`、`--conditional-bootstrap-reps 199`。次数设为 0 可关闭相应随机参照。资源上限为 `--permutation-max-work 20000000`、`--conditional-bootstrap-max-work 2000000`，按每条路径分别计；完整原因保存在 JSON。
 
 主要相关检验明细见 `primary_dependence_intervals.csv`，包含实际带宽、配对数、样本门槛和 Holm 校正 p。第 3 项多尺度普通偏度见 `skewness_scales.csv` 和 `asymmetry.scales`，基础尺度的分位数偏度区间保留在边际区间输出中；`inference_status` 区分已计算、部分计算和不可用，稳定性单独记录。方法及开源实现对照见[评估方法](assessment-methods.md)。
 

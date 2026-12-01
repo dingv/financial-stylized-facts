@@ -101,3 +101,57 @@ def test_eligibility_is_conditioned_on_truncated_window_event_count():
     result=intermittency_test(sampled(x),cfg)
     assert result["eligible_windows"]==[50] and result["attempts"]>199
     assert result["accepted"]==199 and result["rows"][0]["omitted_returns"]==31
+
+
+@pytest.mark.parametrize(("length", "quantile", "counts"), [
+    (1200, .99, [12]),
+    (720, .975, [8, 18]),
+    (240, .95, [3, 6, 12]),
+    (80, .95, [1, 2, 4]),
+])
+def test_auto_uses_first_sufficient_count_and_matches_fixed(length, quantile, counts):
+    # Event positions vary but the return magnitudes and candidate counts are known.
+    x = sampled(np.random.default_rng(71).permutation(length))
+    config = AnalysisConfig(permutation_reps=99)
+    auto = intermittency_test(x, config)
+    fixed = intermittency_test(x, replace(config, intermittency_quantile=quantile))
+    assert [a["events"] for a in auto["quantile_attempts"]] == counts
+    assert auto["quantile"] == quantile and auto["requested_quantile"] == "auto"
+    assert auto["total_events"] == counts[-1]
+    for key in ("rows", "threshold", "p_value", "strongest_window", "waiting", "seed", "status"):
+        assert auto[key] == fixed[key]
+    if length == 80:
+        assert auto["p_value"] is None and "95%" in auto["selection_reason"]
+
+
+def test_auto_never_chooses_threshold_from_complete_window_outcome():
+    x = np.zeros(1031)
+    x[-10:] = 2
+    result = intermittency_test(sampled(x), AnalysisConfig(intermittency_windows=(50,), permutation_reps=99))
+    assert result["total_events"] == 10 and len(result["quantile_attempts"]) == 1
+    assert result["quantile"] == .99 and not result["eligible_windows"]
+    assert result["rows"][0]["events"] == 0 and result["p_value"] is None
+
+
+def test_auto_counts_strict_exceedances_across_finite_runs_and_keeps_ties():
+    x = np.r_[np.zeros(380), np.nan, np.ones(20)]
+    result = intermittency_test(sampled(x), AnalysisConfig(permutation_reps=99))
+    assert [a["events"] for a in result["quantile_attempts"]] == [0, 0, 20]
+    assert result["n"] == 400 and result["quantile"] == .95
+    assert [s["events"] for s in result["waiting"]["boundaries"]] == [0, 20]
+    for values in (np.full(720, 1.), np.array([np.nan])):
+        unavailable = intermittency_test(sampled(values), AnalysisConfig())
+        assert unavailable["total_events"] == 0 and unavailable["p_value"] is None
+        assert unavailable["quantile"] == (.95 if np.isfinite(values).any() else None)
+
+
+def test_fixed_99_does_not_fall_back():
+    result = intermittency_test(sampled(np.arange(720)), AnalysisConfig(intermittency_quantile=.99))
+    assert result["total_events"] == 8 and result["p_value"] is None
+    assert len(result["quantile_attempts"]) == 1 and result["quantile"] == .99
+
+
+@pytest.mark.parametrize("value", ["automatic", "0.975", 0.899, 1., True, float("nan")])
+def test_api_rejects_invalid_threshold_modes(value):
+    with pytest.raises(ValueError, match="intermittency_quantile"):
+        AnalysisConfig(intermittency_quantile=value).validate()

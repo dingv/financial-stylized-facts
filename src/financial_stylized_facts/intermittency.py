@@ -74,21 +74,55 @@ def max_test(matrix, rows, alpha):
                 null_maxima=maxima[1:].tolist())
 
 
+MIN_EVENTS = 10
+
+
+def _select_threshold(absolute_returns, requested):
+    """Use only the marginal return magnitudes, before examining event locations."""
+    attempts = []
+    selected = dict(requested_quantile=requested, quantile=None, threshold=None, total_events=0,
+                    quantile_attempts=attempts, selection_reason="没有有效收益可用于计算阈值")
+    if not absolute_returns.size:
+        return selected
+
+    candidates = (.99, .975, .95) if requested == "auto" else (requested,)
+    for q in candidates:
+        threshold = float(np.quantile(absolute_returns, q))
+        count = int(np.count_nonzero(absolute_returns > threshold))
+        attempts.append(dict(quantile=q, threshold=threshold, events=count))
+        if count >= MIN_EVENTS:
+            break
+
+    if requested != "auto":
+        reason = "使用指定的固定分位数"
+    elif count < MIN_EVENTS:
+        reason = f"降至 95% 后仍只有 {count} 次事件，至少需要 {MIN_EVENTS} 次"
+    elif len(attempts) == 1:
+        reason = f"99% 阈值下已有 {count} 次事件"
+    else:
+        previous = attempts[-2]
+        reason = (f"{100*previous['quantile']:g}% 阈值下只有 {previous['events']} 次事件，"
+                  f"自动采用 {100*q:g}% 分位数")
+    selected.update(quantile=q, threshold=threshold, total_events=count, selection_reason=reason)
+    return selected
+
+
 def intermittency_test(sampled, config, seed_key=''):
     arrays = [g.log_return.to_numpy(dtype=float) for _,g in continuous_segments(sampled)]
     n = sum(map(len,arrays))
-    threshold = float(np.quantile(np.abs(np.concatenate(arrays)),config.intermittency_quantile)) if n else None
-    events = [np.abs(a)>threshold for a in arrays]
+    magnitudes = np.abs(np.concatenate(arrays)) if n else np.empty(0)
+    selection = _select_threshold(magnitudes, config.intermittency_quantile)
+    events = [np.abs(a) > selection["threshold"] for a in arrays]
     waiting = waiting_summary(events,config)
     reps = config.permutation_reps
     windows = config.intermittency_windows
     seed = int(seed_for(config,seed_key,"joint-fano").generate_state(1)[0])
     alpha = round(1-config.confidence_level,14)
     result = dict(status="insufficient_data",reason="至少需要 20 个完整窗口及 10 次保留事件",
-                  method="conditional_within_segment_max_z", quantile=config.intermittency_quantile,
-                  threshold=threshold,threshold_definition="abs(return) > full_path_quantile_linear",
+                  method="conditional_within_segment_max_z", **selection,
+                  threshold_definition="abs(return) > full_path_quantile_linear",
                   null="within-run exchangeability conditional on window eligibility",
-                  seed=seed,seed_key=seed_key,n=n,total_events=sum(int(a.sum()) for a in events),
+                  seed=seed,seed_key=seed_key,n=n,
                   reps=reps,accepted=0,attempts=0,estimated_work=0,family_size=len(windows),
                   eligible_windows=[],alpha=alpha,p_value=None,t=None,strongest_window=None,
                   rows=[],waiting=waiting)
@@ -102,7 +136,7 @@ def intermittency_test(sampled, config, seed_key=''):
         reasons = []
         if len(first) < 20:
             reasons.append(f"完整窗口 {len(first)} 个，至少需要 20 个")
-        if ne < 10:
+        if ne < MIN_EVENTS:
             reasons.append(f"窗口内有 {ne} 次事件，至少需要 10 次")
         ready = not reasons
         row = dict(window=w,windows=len(first),retained_returns=retained,omitted_returns=n-retained,
@@ -110,12 +144,14 @@ def intermittency_test(sampled, config, seed_key=''):
                    reason="，".join(reasons) or None, family_size=len(windows),
                    null_lower=None,null_upper=None,p_value=None,family_adjusted_p=None,reject=False,z=None)
         result["rows"].append(row)
-        if len(first)>=20 and result["total_events"]>=10:
+        if len(first)>=20 and result["total_events"]>=MIN_EVENTS:
             starts.append(first)
             relevant.append(row)
     eligible = [row for row in relevant if row["status"]=="eligible"]
     result["eligible_windows"] = [row["window"] for row in eligible]
-    if result["total_events"] < 10:
+    if not n:
+        result["reason"] = selection["selection_reason"]
+    elif result["total_events"] < MIN_EVENTS:
         result["reason"] = f"全路径只有 {result['total_events']} 次极端事件，至少需要 10 次"
     if not eligible and waiting["n"]<2:
         return result
@@ -139,7 +175,7 @@ def intermittency_test(sampled, config, seed_key=''):
             counts = prefix[:,first+row["window"]]-prefix[:,first]
             totals = counts.sum(axis=1)
             ready = row["status"]=="eligible"
-            accept &= (totals>=10)==ready
+            accept &= (totals>=MIN_EVENTS)==ready
             if ready:
                 columns.append(counts.var(axis=1,ddof=1)*len(first)/np.maximum(totals,1))
         a,b = result["accepted"],result["accepted"]+int(accept.sum())
