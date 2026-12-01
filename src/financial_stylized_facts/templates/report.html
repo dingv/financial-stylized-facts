@@ -1,6 +1,6 @@
 {% macro cell(t) %}{% if t.k is not none %}{{ "%.2f"|format(t.k) }}（{{ t.n }}）{% else %}{{ t.reason }}{% endif %}{% endmacro %}
 {% macro status_badge(a) -%}
-<span class="badge conclusion-{{ a.conclusion }}">{{ a.label }}</span>
+<span class="badge conclusion-{{ a.conclusion }}"{% if a.fact_id == 1 %} data-fact="1"{% endif %}>{{ a.label }}</span>
 {%- endmacro %}
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -19,7 +19,7 @@ select{font:inherit;padding:8px 12px;border:1px solid #b7c6d5;border-radius:7px;
 table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:12px;color:var(--muted);font-weight:600}td:first-child{min-width:150px}td:nth-child(2){min-width:160px}.key{color:var(--muted);font-size:13px}.caption{font-size:13px;color:var(--muted)}footer{margin-top:32px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 @media(max-width:650px){main{padding:0 12px;margin:16px auto}.card{padding:18px 14px}h1{font-size:25px}.metric{min-width:130px}table{font-size:13px}}
 @media print{body{background:white}.path[hidden]{display:block}.toolbar{display:none}.card{break-inside:avoid}main{max-width:none}}
-.badge.conclusion-supported{background:#e4f2ed;color:#25674f}
+.badge.conclusion-not_detected[data-fact="1"],.badge.conclusion-supported{background:#e4f2ed;color:#25674f}
 .badge.conclusion-indicative{background:#eaf5df;color:#3d6629}
 .badge.conclusion-descriptive,.badge.conclusion-inconclusive,.badge.conclusion-not_detected{background:#e5e7eb;color:#49515c}
 .badge.conclusion-mixed,.badge.conclusion-opposite_direction,.badge.conclusion-correlation_detected{background:#ffead3;color:#844915}

@@ -44,7 +44,8 @@ def test_end_to_end_reports_are_separate_and_safe(tmp_path):
     for index, g in enumerate(result["groups"]):
         assert len(g["assessment"]["by_fact"]) == 11
         for a in g["assessment"]["by_fact"].values():
-            badge = f'<span class="badge conclusion-{a["conclusion"]}">{a["label"]}</span>'
+            fact_attr = ' data-fact="1"' if a["fact_id"] == 1 else ""
+            badge = f'<span class="badge conclusion-{a["conclusion"]}"{fact_attr}>{a["label"]}</span>'
             anchor = f'g{index:04d}-fact-{a["fact_id"]}'
             overview = text.split(f'href="#{anchor}"', 1)[1].split("</tr>", 1)[0]
             detail = text.split(f'id="{anchor}"', 1)[1].split("</section>", 1)[0]
@@ -247,4 +248,5 @@ def test_report_badge_palette_tracks_conclusions():
     for color, conclusions in palette.items():
         for conclusion in conclusions:
             assert colors[".badge.conclusion-" + conclusion] == color
+    assert colors['.badge.conclusion-not_detected[data-fact="1"]'] == "#e4f2ed"
     assert 'badge {{ a.evidence_level }}' not in template
