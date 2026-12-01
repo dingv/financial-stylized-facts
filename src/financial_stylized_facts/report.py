@@ -72,10 +72,11 @@ def _align_inference(inference, acfs, diagnostics):
                        standard_error=None, lower=None, upper=None, familywise_lower=None, familywise_upper=None,
                        p_value=None, adjusted_p=None, reject=False)
         elif row["estimate"] is not None and not np.isclose(row["estimate"],expected,rtol=1e-7,atol=1e-9):
-            raise ValueError("HAC 与报告点估计不一致，停止生成推断报告")
-    if inference["rows"]:
-        available = sum(r["status"] == "computed" for r in inference["rows"])
-        inference["status"] = "computed" if available == len(inference["rows"]) else "partially_computed" if available else "not_computable"
+            raise ValueError("区间与报告点估计不一致，停止生成推断报告")
+    status_rows = inference.get("primary_rows", []) if inference.get("primary_method","").endswith(("_wald_holm","_wald_bonferroni")) else inference["rows"]
+    if status_rows:
+        available = sum(r["status"] == "computed" for r in status_rows)
+        inference["status"] = "computed" if available == len(status_rows) else "partially_computed" if available else "not_computable"
         if not available:
             inference["reason"] = "没有满足样本、带宽和方差条件的区间；查看逐项原因"
 
@@ -84,7 +85,7 @@ def _inference_band(ax, inference, family, proxy, factor, color="#2563a6"):
     """Show the predeclared primary bandwidth only; unavailable rows stay gaps."""
     primary = "primary_rows" in inference
     rows = [r for r in inference.get("primary_rows", inference["rows"]) if r["family"] == family and r["proxy"] == proxy
-            and (primary or r["bandwidth"] == inference["plot_bandwidth"])]
+            and (primary or inference["plot_bandwidth"] is None or r["bandwidth"] == inference["plot_bandwidth"])]
     if not any(r["status"] == "computed" for r in rows):
         return
     # Separate signs: do not draw a band across the omitted lag zero.
@@ -104,7 +105,7 @@ def _inference_band(ax, inference, family, proxy, factor, color="#2563a6"):
             ax.errorbar([0], [row["estimate"]],
                         yerr=[[row["estimate"]-row["lower"]], [row["upper"]-row["estimate"]]],
                         fmt="o", markersize=3, color=color, alpha=.6, linewidth=.7)
-    label = "95% pointwise HAC (size-based B)" if primary else f"95% pointwise HAC (B={inference['plot_bandwidth']})"
+    label = f"{100*inference.get('confidence_level', .95):g}% {inference.get('ci_method', 'hac').upper()} CI"
     ax.text(.98, .98, label,
             transform=ax.transAxes, ha="right", va="top", fontsize=7)
 
@@ -564,7 +565,7 @@ def _absolute_decay_plot(primary, directory, group_id):
     if not positive:
         ax.axhline(0, color="#999", lw=.8)
     if np.any(np.isfinite(lower)):
-        ax.fill_between(k, lower, upper, color="#83b6c7", alpha=.32, label="Pointwise 95% interval")
+        ax.fill_between(k, lower, upper, color="#83b6c7", alpha=.32, label="Pointwise 95% MBB CI")
     ax.plot(k, acf, color="#246176", lw=1.35, label="Observed ACF")
     if primary["beta"] is not None:
         fit_lags = k[k >= primary["start"]]
@@ -658,8 +659,8 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
         diagnostics['intermittency']['uncertainty'] = {'status':diagnostics['intermittency']['inference']['status'],
             'reference':'group.intermittency.inference','scope':'极端事件 Fano 置换检验；不覆盖 RMS 或 3σ 片段长度'}
         conditional, residual_arrays = conditional_diagnostics(sampled, config, str(asset)+"\0"+str(path))
-        diagnostics["aggregation"]["uncertainty"] = {"method": "segment_circular_block_percentile",
-            "confidence_level": .95, "garch_parameters": "fixed", "reference": "pareto.scales"}
+        diagnostics["aggregation"]["uncertainty"] = {"method": {"mbb":"segment_moving_block_percentile","hac":"unsupported"}.get(config.ci_method, "segment_circular_block_percentile"),
+            "confidence_level": config.confidence_level, "ci_method": config.ci_method if config.ci_method != "auto" else "cbb", "garch_parameters": "fixed", "reference": "pareto.scales"}
         diagnostics["pareto"] = tail_diagnostics_by_scale(
             sampled, config, str(asset)+"\0"+str(path), diagnostics["aggregation"]["scales"], residual_arrays)
         segments = {row["segment"]: row for row in conditional["segments"]}
@@ -671,7 +672,7 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
         diagnostics["dependence_uncertainty"] = dependence_uncertainty(sampled, config)
         _align_inference(diagnostics["dependence_uncertainty"], acfs, diagnostics)
         for estimate in acfs.values():
-            estimate["uncertainty"] = {"reference": "group.dependence_uncertainty", "scope": "仅指定早期滞后；HAC 近似区间，非长记忆检验"}
+            estimate["uncertainty"] = {"reference": "group.dependence_uncertainty", "scope": "仅指定早期滞后；主要设置的置信区间，非长记忆检验"}
         for proxy, estimate in diagnostics["leverage"].items():
             estimate["uncertainty"] = {"reference": "group.dependence_uncertainty", "family":"leverage", "proxy":proxy, "scope":"仅指定非零滞后"}
         diagnostics["timescale_asymmetry"]["uncertainty"] = {"reference":"group.dependence_uncertainty", "family":"timescale", "scope":"仅指定早期滞后的方向差值，含两向协方差"}
@@ -699,6 +700,7 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
         digest.update(p.read_bytes())
     result["provenance"]["source_sha256"] = digest.hexdigest()
     views, summary_rows, acf_rows, scale_rows = [], [], [], []
+    scale_ci_rows = []
     leverage_rows, persistence_rows = [], []
     volume_rows, timescale_rows = [], []
     volume_lag_rows, volume_lag_interval_rows = [], []
@@ -775,6 +777,8 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
                 "bandwidth_seconds":row.get("bandwidth",0)*pd.Timedelta(config.frequency).total_seconds() if config.sampling=="grid" and "bandwidth" in row else None,
                 "observation_unit":config.observation_unit,**row})
         warnings = []
+        if diagnostics["uncertainty"]["status"] == "unsupported":
+            warnings.append(diagnostics["uncertainty"]["reason"])
         if metrics["n"] < 100:
             warnings.append("有效收益少于 100 条，属于小样本。")
         if quality["missing_prices"]:
@@ -826,20 +830,30 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
             seconds = factor*pd.Timedelta(config.frequency).total_seconds() if config.sampling == "grid" else None
             dependence_rows.append({"asset_id":asset, "path_id":path, **row,
                                     "lag_seconds":row["lag"]*seconds if seconds is not None else None,
-                                    "bandwidth_seconds":row["bandwidth"]*seconds if seconds is not None else None,
+                                    "bandwidth_seconds":row["bandwidth"]*seconds if seconds is not None and row["bandwidth"] is not None else None,
                                     "base_observations_per_slot":factor, "observation_unit":config.observation_unit})
         for row in diagnostics["dependence_uncertainty"].get("primary_rows", []):
             factor = config.coarse_factor if row["family"] == "timescale" else 1
             seconds = factor*pd.Timedelta(config.frequency).total_seconds() if config.sampling == "grid" else None
             primary_dependence_rows.append({"asset_id":asset, "path_id":path, **row,
                                     "lag_seconds":row["lag"]*seconds if seconds is not None else None,
-                                    "bandwidth_seconds":row["bandwidth"]*seconds if seconds is not None else None,
+                                    "bandwidth_seconds":row["bandwidth"]*seconds if seconds is not None and row["bandwidth"] is not None else None,
                                     "base_observations_per_slot":factor, "observation_unit":config.observation_unit})
-        for block in diagnostics["uncertainty"]["blocks"]:
+        marginal = diagnostics["uncertainty"]
+        if not marginal["blocks"] and config.ci_method != "auto":
+            uncertainty_rows.append({"asset_id":asset, "path_id":path,"ci_method":config.ci_method,
+                                     "status":marginal["status"],"reason":marginal["reason"],
+                                     "confidence_level":config.confidence_level})
+        for block in marginal["blocks"]:
+            if not block["intervals"] and config.ci_method != "auto":
+                uncertainty_rows.append({"asset_id":asset,"path_id":path,"ci_method":config.ci_method,
+                                         "confidence_level":config.confidence_level,"n":marginal["n"],
+                                         "block_length":block["block_length"],"status":block["status"],"reason":block["reason"]})
             for row in block["intervals"]:
                 uncertainty_rows.append({"asset_id": asset, "path_id": path, "block_length": block["block_length"],
                                          "confidence_level": diagnostics["uncertainty"]["confidence_level"],
-                                         "seed": block["seed"], **row})
+                                         "seed": block["seed"], "ci_method": diagnostics["uncertainty"]["ci_method"],
+                                         "bootstrap_samples":config.ci_reps,"n":diagnostics["uncertainty"]["n"], **row})
         for row in conditional["segments"]:
             conditional_rows.append({"asset_id": asset, "path_id": path, "segment": row["segment"], "session_id": row["session_id"],
                                      "start": row["start"], "end": row["end"], "n": row["n"], "status": row["status"], "reason": row.get("reason"),
@@ -847,6 +861,27 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
                                      "raw_excess_kurtosis": row.get("raw_distribution", {}).get("excess_kurtosis"),
                                      "residual_excess_kurtosis": row.get("residual_distribution", {}).get("excess_kurtosis"),
                                      "flags": ";".join(row.get("flags", [])), **row.get("parameters", {})})
+        for factor,scale in diagnostics["pareto"]["scales"].items():
+            for sample, estimate in [("full_raw",scale), *scale["paired"].items()]:
+                common = {"asset_id":asset, "path_id":path, "factor":factor, "sample":sample,
+                          "ci_method":estimate["ci_method"], "confidence_level":estimate["confidence_level"],
+                          "block_length":estimate["block"], "bootstrap_samples":estimate["reps"],
+                          "seed_entropy":json.dumps(estimate["seed_entropy"]), "n":estimate["n"]}
+                for metric_name in ("excess_kurtosis", "loss", "gain"):
+                    if metric_name == "excess_kurtosis":
+                        point, interval = estimate[metric_name], estimate["interval"]
+                        valid, reason = estimate["valid_kurtosis_reps"], estimate["reason"]
+                    else:
+                        fit = estimate["point"][metric_name]
+                        point, interval = fit["k"], estimate["tail_intervals"][metric_name]
+                        valid = len(estimate["draws"][metric_name])
+                        reason = fit["reason"] or estimate["reason"]
+                    status = "computed" if interval[0] is not None else estimate["status"]
+                    if interval[0] is None and status == "computed":
+                        status = "not_computable"
+                    scale_ci_rows.append({**common,"metric":metric_name,"estimate":point,"lower":interval[0],
+                                          "upper":interval[1],"valid_reps":valid,"status":status,
+                                          "reason":None if status=="computed" else reason or "有效重采样次数不足"})
         for row in diagnostics["aggregation"]["scales"]:
             scale_rows.append({"asset_id": asset, "path_id": path, **row,
                                "interval_seconds": pd.Timedelta(config.frequency).total_seconds()*row["factor"] if config.sampling == "grid" else None,
@@ -879,15 +914,18 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
     pd.DataFrame(summary_rows).to_csv(output_dir / "summary.csv", index=False)
     pd.DataFrame(tail_rows).to_csv(output_dir / "tail_diagnostics.csv", index=False)
     pd.DataFrame(observation_rows, columns=["asset_id", "path_id", "fact_id", "status", "text", "limitation", "references"]).to_csv(output_dir/"observations.csv", index=False)
+    pd.DataFrame(scale_ci_rows, columns=["asset_id","path_id","factor","sample","metric","estimate",
+        "lower","upper","valid_reps","status","reason","ci_method","confidence_level","block_length",
+        "bootstrap_samples","seed_entropy","n"]).to_csv(output_dir/"scale_intervals.csv", index=False)
     pd.DataFrame(scale_rows).to_csv(output_dir / "scales.csv", index=False)
     pd.DataFrame(volume_rows, columns=["asset_id", "path_id", "proxy", "unit", "pearson", "spearman", "pair_count", "status", "rank_status"]).to_csv(output_dir/"volume.csv", index=False)
     pd.DataFrame(volume_lag_rows, columns=["asset_id", "path_id", "proxy", "unit", "lag", "lag_seconds", "observation_unit", "correlation", "pair_count", "status", "reason"]).to_csv(output_dir/"volume_lag.csv", index=False)
-    pd.DataFrame(volume_lag_interval_rows, columns=["asset_id", "path_id", "proxy", "unit", "lag", "lag_seconds", "observation_unit", "bandwidth", "estimate", "pair_count", "standard_error", "lower", "upper", "familywise_lower", "familywise_upper", "status", "reason"]).to_csv(output_dir/"volume_lag_intervals.csv", index=False)
+    pd.DataFrame(volume_lag_interval_rows, columns=["asset_id", "path_id", "proxy", "unit", "lag", "lag_seconds", "observation_unit", "bandwidth", "estimate", "pair_count", "standard_error", "lower", "upper", "familywise_lower", "familywise_upper", "status", "reason","ci_method","confidence_level","block_length","seed","bootstrap_samples","p_value","adjusted_p","adjustment","reject"]).to_csv(output_dir/"volume_lag_intervals.csv", index=False)
     pd.DataFrame(timescale_rows, columns=["asset_id", "path_id", "coarse_factor", "lag", "separation_seconds", "observation_unit", "fine_leads_coarse", "coarse_leads_fine", "difference", "forward_pairs", "reverse_pairs"]).to_csv(output_dir/"timescale.csv", index=False)
     pd.DataFrame(conditional_rows, columns=["asset_id", "path_id", "segment", "session_id", "start", "end", "n", "status", "reason", "n_evaluated", "optimizer_status", "raw_excess_kurtosis", "residual_excess_kurtosis", "mu", "omega", "alpha", "beta", "persistence", "flags"]).to_csv(output_dir/"conditional.csv", index=False)
-    pd.DataFrame(uncertainty_rows, columns=["asset_id", "path_id", "block_length", "metric", "estimate", "lower", "upper", "bootstrap_se", "confidence_level", "valid_reps", "seed", "status", "reason"]).to_csv(output_dir/"uncertainty.csv", index=False)
+    pd.DataFrame(uncertainty_rows, columns=["asset_id", "path_id", "block_length", "metric", "estimate", "lower", "upper", "bootstrap_se", "confidence_level", "valid_reps", "seed", "status", "reason","ci_method","bootstrap_samples","n"]).to_csv(output_dir/"uncertainty.csv", index=False)
     pd.DataFrame(primary_dependence_rows).to_csv(output_dir/"primary_dependence_intervals.csv", index=False)
-    pd.DataFrame(dependence_rows, columns=["asset_id", "path_id", "family", "proxy", "lag", "bandwidth", "lag_seconds", "bandwidth_seconds", "base_observations_per_slot", "observation_unit", "estimate", "pair_count", "standard_error", "lower", "upper", "familywise_lower", "familywise_upper", "status", "reason"]).to_csv(output_dir/"dependence_intervals.csv", index=False)
+    pd.DataFrame(dependence_rows, columns=["asset_id", "path_id", "family", "proxy", "lag", "bandwidth", "lag_seconds", "bandwidth_seconds", "base_observations_per_slot", "observation_unit", "estimate", "pair_count", "standard_error", "lower", "upper", "familywise_lower", "familywise_upper", "status", "reason","ci_method","confidence_level"]).to_csv(output_dir/"dependence_intervals.csv", index=False)
     pd.DataFrame(first_passage_rows,columns=["asset_id","path_id","direction","configured_threshold","threshold_unit","log_threshold","all_starts","full_horizon_starts","configured_horizon","horizon","elapsed_seconds","observation_unit","full_hits","full_cdf","observed_hits","early_censored","all_start_lower_bound","all_start_upper_bound"]).to_csv(output_dir/"first_passage.csv",index=False)
     pd.DataFrame(long_memory_rows,columns=["asset_id","path_id","segment","session_id","partition","window","start","end","n","bandwidth","bandwidth_seconds","observation_unit","required_n","reference_only","statistic","asymptotic_p","p_is_numerical_upper_bound","planned_family_size","family_adjusted_p","reject_short_memory_family","position","status","reason"]).to_csv(output_dir/"long_memory.csv",index=False)
     pd.DataFrame(leverage_rows, columns=["asset_id", "path_id", "proxy", "lag", "lag_seconds", "observation_unit", "correlation", "pair_count", "status"]).to_csv(output_dir / "leverage.csv", index=False)

@@ -65,7 +65,48 @@ class AnalysisConfig:
     decay_bootstrap_reps: int = 1000
     decay_bootstrap_max_work: int = 100000000
 
+    ci_method: str = "auto"
+    confidence_level: float = .95
+    bootstrap_samples: int | None = None
+    block_length: int | str | None = None
+    hac_bandwidth: int | str = "auto"
+    lag_adjustment: str = "holm"
+    ci_sensitivity: bool = False
+
+    @property
+    def include_hac_sensitivity(self):
+        return self.ci_method == "auto" or self.ci_sensitivity
+
+    @property
+    def correlation_method(self):
+        return "hac" if self.ci_method == "auto" else self.ci_method
+
+    @property
+    def ci_reps(self):
+        if self.bootstrap_samples is not None:
+            return self.bootstrap_samples
+        return self.bootstrap_reps if self.ci_method == "auto" or self.bootstrap_reps != 399 else 1000
+
+    def ci_block(self, n, default):
+        if self.block_length == "cube_root" or (self.block_length is None and self.ci_method in ("mbb", "cbb")):
+            return max(1, int(np.floor(np.cbrt(n))))
+        return self.block_length or default
+
     def validate(self):
+        if type(self.ci_sensitivity) is not bool:
+            raise ValueError("ci_sensitivity 应为布尔值")
+        if self.ci_method not in ("auto","hac","mbb","cbb") or self.lag_adjustment not in ("holm","bonferroni"):
+            raise ValueError("无效的 ci_method 或 lag_adjustment")
+        if not isinstance(self.confidence_level, Real) or not 0 < self.confidence_level < 1:
+            raise ValueError("confidence_level 应介于 0 和 1 之间")
+        if self.bootstrap_samples is not None and (type(self.bootstrap_samples) is not int or
+                (self.bootstrap_samples != 0 and not 200 <= self.bootstrap_samples <= 10000)):
+            raise ValueError("bootstrap_samples 为 0 或 200–10000")
+        if self.block_length not in (None, "cube_root") and (type(self.block_length) is not int or not 1 <= self.block_length <= 10000):
+            raise ValueError("block_length 为正整数或 cube_root")
+        if self.hac_bandwidth != "auto" and (type(self.hac_bandwidth) is not int or not 0 <= self.hac_bandwidth <= 1000):
+            raise ValueError("hac_bandwidth 为 0–1000 或 auto")
+
         windows = self.intermittency_windows
         if not isinstance(windows, (list, tuple)) or not windows or len(windows)>6 or any(isinstance(w,bool) or not isinstance(w,Integral) or not 2<=w<=10000 for w in windows) or list(windows)!=sorted(set(windows)):
             raise ValueError("intermittency_windows 为严格递增的 2–10000 整数，最多 6 项")

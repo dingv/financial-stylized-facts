@@ -70,7 +70,7 @@ fsf analyze prices.csv --output /tmp/multiscale-report \
 | `absolute_decay.csv` | 绝对收益的逐滞后 Pearson 相关、配对数和逐点 95% 区间 |
 | `assessment.csv` | 与 HTML 一致的逐项结论、证据类型、关键数值和规则版本 |
 | `volume_lag.csv` | 成交量与前后绝对／平方收益相关、配对数及 lag 单位 |
-| `volume_lag_intervals.csv` | 量价滞后的 HAC 单项与家族校正区间 |
+| `volume_lag_intervals.csv` | 量价滞后的逐点区间、家族校正区间和实际方法 |
 | `summary.csv` | 样本量、峰度、均值、标准差等摘要 |
 | `observations.csv` | 保留的详细观察，兼容原有分析流程 |
 | `results.json` | 完整统计、配置、版本和输入哈希 |
@@ -95,3 +95,25 @@ for group in result["groups"]:
 相关参数：`--intermittency-windows 10 30 60`、`--intermittency-quantile .99`、`--permutation-reps 999`、`--conditional-bootstrap-reps 199`。次数设为 0 可关闭相应随机参照。资源上限为 `--permutation-max-work 20000000`、`--conditional-bootstrap-max-work 2000000`，按每条路径分别计；完整原因保存在 JSON。
 
 主要相关检验明细见 `primary_dependence_intervals.csv`，包含实际带宽、配对数、样本门槛和 Holm 校正 p。第 3 项主要指标为分位数偏度，普通偏度保留；`inference_status` 区分已计算、部分计算和不可用，稳定性单独记录。方法及开源实现对照见[评估方法](assessment-methods.md)。
+
+## 选择置信区间
+
+`fsf analyze` 可在已有采样参数后追加以下选项。Python 的 `AnalysisConfig` 使用同名下划线参数。
+
+```bash
+fsf analyze prices.csv --output /tmp/mbb-report --frequency 5min --timezone UTC \
+  --ci-method mbb --confidence-level 0.95 --bootstrap-samples 1000 \
+  --block-length cube_root --lag-adjustment holm
+```
+
+| 选项 | 作用 |
+| --- | --- |
+| `--ci-method auto/hac/mbb/cbb` | 默认 auto 沿用各指标原有主要方法。显式指定后，不支持的指标保留点估计，并记录区间不可用原因。 |
+| `--confidence-level` | 逐点区间水平，默认 0.95；相关性家族检验的显著性水平为 1 减去该值。 |
+| `--bootstrap-samples` | 显式设置优先于旧参数 bootstrap_reps。auto 沿用旧默认 399；显式区块方法默认 1000。旧参数非默认值继续生效，0 关闭重采样。 |
+| `--block-length` | 固定正整数，或 cube_root，即有效样本数（相关性为配对数）的立方根向下取整，最少 1。显式 MBB/CBB 默认 cube_root。未指定时 auto 保留原先的尺度和块长方案。 |
+| `--hac-bandwidth` | 0–1000 的整数或 auto。主要 HAC 自适应规则取 lag 绝对值与 Newey–West 样本量规则中的较大值。过短带宽返回原因。 |
+| `--lag-adjustment holm/bonferroni` | 收益/波动 ACF、杠杆和粗细尺度差的主要滞后家族，默认 Holm。量价滞后保留独立的 Bonferroni 家族。 |
+| `--ci-sensitivity` | 显式选择主要方法时，额外计算原有多带宽 HAC 稳定性对照，写入数值结果。auto 保留旧带宽对照。 |
+
+主要相关性结果见 `primary_dependence_intervals.csv`，带宽对照见 `dependence_intervals.csv`，量价滞后见 `volume_lag_intervals.csv`。边际统计见 `uncertainty.csv`，多尺度峰度与左右尾指数见 `scale_intervals.csv`。详细状态、阈值、种子及样本范围见 `results.json`。分日数据应提供正确的 session_id；连续采样模式按声明的交易段分析，隔夜交易日历需由数据提供。

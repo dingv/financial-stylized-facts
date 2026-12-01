@@ -19,8 +19,14 @@ NAMES = ["mean", "std", "skewness", "excess_kurtosis", "tail_probability_3sigma"
 
 def circular_indices(n, block_length, rng):
     """Fixed-size CBB; wrapping is within a continuous source segment only."""
-    starts = rng.integers(0, n, size=(n+block_length-1)//block_length)
-    return ((starts[:, None]+np.arange(block_length)) % n).ravel()[:n]
+    return block_indices(n, block_length, rng, "cbb")
+
+
+def block_indices(n, length, rng, method):
+    """Concatenate overlapping blocks from a single run and trim to n slots."""
+    stop = n if method == "cbb" else n-length+1
+    starts = rng.integers(stop, size=(n+length-1)//length)
+    return ((starts[:, None]+np.arange(length)) % n).ravel()[:n]
 
 
 def marginal_statistics(x, volume=None, min_pairs=20):
@@ -80,11 +86,18 @@ def percentile_rows(draws, estimates, names=NAMES, level=.95):
 def uncertainty_diagnostics(sampled, config, seed_key=""):
     """Resample each contiguous segment independently, holding segment sizes fixed."""
     result = {"status": "disabled", "reason": "本次关闭重采样区间", "method": "stratified_circular_block_percentile",
-              "confidence_level": .95, "simultaneous": False, "null_test": False,
-              "reps": config.bootstrap_reps, "base_seed": config.bootstrap_seed, "n": 0, "blocks": [],
+              "confidence_level": config.confidence_level, "simultaneous": False, "null_test": False,
+              "reps": config.ci_reps, "base_seed": config.bootstrap_seed, "n": 0, "blocks": [],
               "unsupported": ["acf", "leverage", "timescale_asymmetry", "garch_parameter_uncertainty", "conditional_tail_uncertainty"],
               "assumptions": "近似段内平稳和弱依赖、相应统计量所需矩存在；段数与各段样本量固定；不是跨段状态变化的不确定性"}
-    if config.bootstrap_reps == 0:
+    method = "cbb" if config.ci_method == "auto" else config.ci_method
+    result["ci_method"] = method
+    if method == "hac":
+        result.update(status="unsupported", reason="分布、秩相关和边际统计模块仅实现区块重采样区间；量价 Pearson 的 HAC 结果见 volume_lag。", method=None)
+        return result
+    if method == "mbb":
+        result["method"] = "stratified_moving_block_percentile"
+    if config.ci_reps == 0:
         return result
     frames = [g for _, g in continuous_segments(sampled)]
     segments = [g.log_return.to_numpy(dtype=float) for g in frames]
@@ -94,17 +107,28 @@ def uncertainty_diagnostics(sampled, config, seed_key=""):
     if n < 200:
         result.update(status="insufficient_data", reason="有效收益少于 200 条，暂不计算近似区间")
         return result
-    work = n*config.bootstrap_reps*len(config.bootstrap_block_lengths)
+    lengths = config.bootstrap_block_lengths
+    if config.block_length is not None or config.ci_method != "auto":
+        lengths = [config.ci_block(n, max(1, int(np.cbrt(n))))]
+    result["block_lengths"] = list(lengths)
+    work = n*config.ci_reps*len(lengths)
     result["estimated_work"] = work
     if work > config.bootstrap_max_work:
         result.update(status="resource_limit", reason="重采样工作量超过上限；未抽取数据或缩减重复次数冒充完整结果")
         return result
     original = np.concatenate(segments)
     estimates = marginal_statistics(original, np.concatenate(volumes) if volumes is not None else None, config.min_pairs)
+    # Missing volume splits paired runs without shortening the return-only sample.
+    volume_runs = []
+    split_volume = volumes is not None and any(not np.isfinite(v).all() for v in volumes)
+    if split_volume:
+        for r, v in zip(segments, volumes):
+            edges = np.flatnonzero(np.diff(np.r_[False, np.isfinite(v), False]))
+            volume_runs.extend((r[a:b],v[a:b]) for a,b in edges.reshape(-1,2))
     if estimates[1] == 0:
         result.update(status="zero_variance", reason="收益恒定，重采样无法提供有信息的不确定性")
         return result
-    for block_length in config.bootstrap_block_lengths:
+    for block_length in lengths:
         row = {"block_length": block_length, "status": "insufficient_data", "reason": None, "intervals": []}
         if any(len(s) < 2*block_length for s in segments) or n < 20*block_length:
             row["reason"] = "至少一连续段不足两个块，或全路径不足二十个块；未删除短段凑样本"
@@ -115,14 +139,29 @@ def uncertainty_diagnostics(sampled, config, seed_key=""):
         seed = int.from_bytes(digest[:8], "little")
         row["seed"] = seed
         rng = np.random.default_rng(seed)
-        draws = np.empty((config.bootstrap_reps, len(NAMES)))
-        for b in range(config.bootstrap_reps):
-            indices = [circular_indices(len(s), block_length, rng) for s in segments]
+        draws = np.empty((config.ci_reps, len(NAMES)))
+        for b in range(config.ci_reps):
+            indices = [block_indices(len(s), block_length, rng, method) for s in segments]
             x = np.concatenate([s[ix] for s, ix in zip(segments, indices)])
-            v = np.concatenate([s[ix] for s, ix in zip(volumes, indices)]) if volumes is not None else None
+            v = np.concatenate([s[ix] for s, ix in zip(volumes, indices)]) if volumes is not None and not split_volume else None
             draws[b] = marginal_statistics(x, v, config.min_pairs)
+        if split_volume:
+            draws[:,6:9] = np.nan
+            lengths_v = [len(r) for r,v in volume_runs]
+            if lengths_v and min(lengths_v) >= 2*block_length and sum(lengths_v) >= 20*block_length:
+                paired_rng = np.random.default_rng(seed)
+                for b in range(config.ci_reps):
+                    indices = [block_indices(nv, block_length, paired_rng, method) for nv in lengths_v]
+                    x = np.concatenate([r[ix] for (r,v),ix in zip(volume_runs,indices)])
+                    v = np.concatenate([v[ix] for (r,v),ix in zip(volume_runs,indices)])
+                    draws[b,6:9] = marginal_statistics(x,v,config.min_pairs)[6:9]
         columns = list(range(len(NAMES))) if volumes is not None else [0,1,2,3,4,5,9]
-        row["intervals"] = percentile_rows(draws[:, columns], estimates[columns], [NAMES[i] for i in columns])
+        row["intervals"] = percentile_rows(draws[:, columns], estimates[columns], [NAMES[i] for i in columns], config.confidence_level)
+        for interval in row["intervals"]:
+            is_volume = interval["metric"].startswith("volume_")
+            interval["n"] = sum(np.isfinite(v).sum().item() for v in volumes) if is_volume else n
+            if is_volume and split_volume and not np.isfinite(draws[:,6:9]).any():
+                interval["reason"] = "连续量价配对的块数不足或统计量退化"
         row.update(status="computed", reason=None)
         result["blocks"].append(row)
     available = sum(b["status"] == "computed" for b in result["blocks"])

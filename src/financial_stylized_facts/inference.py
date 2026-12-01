@@ -17,18 +17,72 @@ def automatic_bandwidth(pairs, lag):
     return max(abs(lag), int(np.floor(4*(max(pairs, 1)/100.)**(2/9))))
 
 
-def primary_interval(estimate, scores, pairs, *, family, proxy, lag, config, bounds=(-1., 1.)):
-    bandwidth = automatic_bandwidth(pairs, lag)
-    row = interval_rows(estimate, scores, pairs, family=family, proxy=proxy, lag=lag,
-                        config=replace(config, hac_bandwidths=(bandwidth,)), bounds=bounds)[0]
-    row.update(role='primary', p_value=None, adjusted_p=None, reject=False,
-               required_pairs=max(config.min_pairs, config.inference_min_pairs, 20*(bandwidth+1)))
+def score_block_se(scores, masks, block, reps, method, seed):
+    """Block-bootstrap the aligned influence contributions, never stitch raw lag pairs."""
+    rng = np.random.default_rng(seed)
+    totals = np.zeros(reps)
+    for score, mask in zip(scores, masks):
+        edges = np.flatnonzero(np.diff(np.r_[False, mask, False]))
+        for start, end in edges.reshape(-1, 2):
+            part = score[start:end]
+            n = len(part)
+            length = min(n, block)
+            if n <= length:
+                continue  # One full block; its sum is fixed under either method.
+            values = np.r_[part, part[:length-1]] if method == "cbb" else part
+            prefix = np.r_[0., np.cumsum(values)]
+            stop = n if method == "cbb" else n-length+1
+            count, remainder = divmod(n, length)
+            batch = max(1, min(128, 200000//count))
+            for first in range(0, reps, batch):
+                target = totals[first:first+batch]
+                starts = rng.integers(stop, size=(len(target), count))
+                target += (prefix[starts+length]-prefix[starts]).sum(axis=1)
+                if remainder:
+                    starts = rng.integers(stop, size=len(target))
+                    target += prefix[starts+remainder]-prefix[starts]
+    return float(totals.std(ddof=1))
+
+
+def primary_interval(estimate, scores, pairs, *, family, proxy, lag, config, bounds=(-1., 1.), masks=None):
+    method = config.correlation_method
+    bandwidth = automatic_bandwidth(pairs, lag) if config.hac_bandwidth == "auto" else config.hac_bandwidth
+    if method == "hac":
+        row = interval_rows(estimate, scores, pairs, family=family, proxy=proxy, lag=lag,
+                            config=replace(config, hac_bandwidths=(bandwidth,)), bounds=bounds)[0]
+        row.update(required_pairs=max(config.min_pairs, config.inference_min_pairs, 20*(bandwidth+1)))
+    else:
+        from .intermittency import seed_for
+        seed = int(seed_for(config, family+":"+proxy, str(lag)).generate_state(1)[0])
+        block = config.ci_block(pairs, max(1, int(np.cbrt(pairs))))
+        row = dict(family=family, proxy=proxy, lag=lag, estimate=estimate, pair_count=pairs,
+                   bandwidth=None, block_length=block, bootstrap_samples=config.ci_reps, seed=seed,
+                   standard_error=None, lower=None, upper=None, familywise_lower=None, familywise_upper=None,
+                   required_pairs=max(config.min_pairs,config.inference_min_pairs), status="not_computable", reason=None)
+        if estimate is None or pairs < row["required_pairs"]:
+            row["reason"] = "配对不足或零方差"
+        elif abs(estimate) >= bounds[1]-1e-12:
+            row["reason"] = "估计位于参数边界"
+        elif not config.ci_reps:
+            row["reason"] = "重抽样已关闭"
+        else:
+            if masks is None:
+                masks = [np.ones(len(s), dtype=bool) for s in scores]
+            se = score_block_se(scores, masks, block, config.ci_reps, method, seed)
+            if se > 0 and np.isfinite(se):
+                margin = norm.isf((1-config.confidence_level)/2)*se
+                row.update(status="computed", standard_error=se,
+                           lower=max(bounds[0], estimate-margin), upper=min(bounds[1], estimate+margin))
+            else:
+                row["reason"] = "区块重采样方差退化"
+    row.update(role='primary', ci_method=method, confidence_level=config.confidence_level,
+               p_value=None, adjusted_p=None, reject=False, null_value=0., pivot="two_sided_wald")
     if row['status'] == 'computed':
         row['p_value'] = float(2*norm.sf(abs(estimate/row['standard_error'])))
     return row
 
 
-def holm_family(rows):
+def holm_family(rows, adjustment="holm"):
     """Two-sided Holm FWER, retaining unavailable planned tests as p=1."""
     m = len(rows)
     order = sorted(range(m), key=lambda i: rows[i].get('p_value') if rows[i].get('p_value') is not None else 1.)
@@ -36,18 +90,18 @@ def holm_family(rows):
     for rank, i in enumerate(order):
         row = rows[i]
         p = row.get('p_value')
-        previous = max(previous, min(1., (m-rank)*(p if p is not None else 1.)))
-        row.update(adjustment='holm', planned_family_size=m,
+        previous = max(previous, min(1., (m if adjustment=="bonferroni" else m-rank)*(p if p is not None else 1.)))
+        row.update(adjustment=adjustment, planned_family_size=m,
                    adjusted_p=float(previous) if p is not None else None,
-                   reject=bool(p is not None and previous <= .05))
+                   reject=bool(p is not None and previous <= 1-row.get("confidence_level", .95)))
 
 
-def finalize_primary(rows):
+def finalize_primary(rows, adjustment="holm"):
     # Each predeclared proxy and time direction is its own family. Alternative
     # proxies are reported separately, never searched to obtain a positive result.
     keys = {(r['family'], r['proxy'], r['lag'] > 0) for r in rows}
     for key in keys:
-        holm_family([r for r in rows if (r['family'], r['proxy'], r['lag'] > 0) == key])
+        holm_family([r for r in rows if (r['family'], r['proxy'], r['lag'] > 0) == key], adjustment)
     return rows
 
 
@@ -147,7 +201,7 @@ def interval_rows(estimate, scores, pairs, *, family, proxy, lag, config, bounds
     variances = hac_variances(scores, config.hac_bandwidths) if estimate is not None else {}
     for bandwidth in config.hac_bandwidths:
         row = {"family":family,"proxy":proxy,"lag":lag,"bandwidth":bandwidth,"estimate":estimate,
-               "pair_count":pairs,"status":"not_computable","reason":None,"standard_error":None,
+               "ci_method":"hac","confidence_level":config.confidence_level,"pair_count":pairs,"status":"not_computable","reason":None,"standard_error":None,
                "lower":None,"upper":None,"familywise_lower":None,"familywise_upper":None}
         if estimate is None:
             row["reason"] = "统计量不可计算：配对不足或零方差"
@@ -162,8 +216,8 @@ def interval_rows(estimate, scores, pairs, *, family, proxy, lag, config, bounds
         else:
             se = float(np.sqrt(variances[bandwidth]))
             row.update(status="computed", standard_error=se,
-                       lower=float(max(bounds[0],estimate-norm.ppf(.975)*se)),
-                       upper=float(min(bounds[1],estimate+norm.ppf(.975)*se)))
+                       lower=float(max(bounds[0],estimate-norm.isf((1-config.confidence_level)/2)*se)),
+                       upper=float(min(bounds[1],estimate+norm.isf((1-config.confidence_level)/2)*se)))
         rows.append(row)
     return rows
 
@@ -171,38 +225,53 @@ def interval_rows(estimate, scores, pairs, *, family, proxy, lag, config, bounds
 def dependence_uncertainty(sampled, config):
     """Bounded inference for ACF, signed leverage and coarse/fine differences."""
     result = {"status":"disabled","reason":"本次关闭时间依赖指标的近似区间",
-              "method":"delta_bartlett_hac","confidence_level":.95,"small_sample_correction":False,
+              "method":"delta_bartlett_hac","confidence_level":config.confidence_level,"small_sample_correction":False,
               "bandwidths":list(config.hac_bandwidths),"plot_bandwidth":config.hac_bandwidths[0],
               "primary_rows":[], "primary_method":"newey_west_size_rule_holm_per_proxy_direction",
               "max_lag":min(config.inference_max_lag,config.max_lag),"rows":[],"family_size":0,
               "familywise_method":"Bonferroni normal intervals across all requested rows and bandwidths within one asset/path",
               "assumptions":"共同稳定矩、短记忆弱依赖和足够高阶矩；缺失非信息性，session 之间不估计协方差；不是长记忆检验",
               "limitations":"平方收益相关尤其依赖高阶矩；状态变化、强远尾、长记忆和跨 session 依赖会使覆盖率失效。多资产未联合校正。"}
+    result["ci_method"] = config.correlation_method
+    if config.ci_method != "auto" or config.hac_bandwidth != "auto" or config.lag_adjustment != "holm":
+        result["primary_method"] = f"{config.correlation_method}_wald_{config.lag_adjustment}"
+    if config.correlation_method != "hac":
+        result["method"] = "block_bootstrap_influence_wald"
     if config.dependence_inference == "off":
         return result
     arrays = [g.log_return.to_numpy(float) for _,g in sampled.groupby("session_id",sort=False)]
     nslots = sum(map(len,arrays))
     limit = result["max_lag"]
     work = nslots*limit*(7+1/config.coarse_factor)*(max(config.hac_bandwidths)+automatic_bandwidth(nslots,limit)+2)
+    if not config.include_hac_sensitivity:
+        work = nslots*limit*8*(automatic_bandwidth(nslots,limit)+2 if config.correlation_method=="hac" else 1)
+    if config.correlation_method != "hac":
+        block = config.ci_block(nslots, max(1,int(np.cbrt(nslots))))
+        work += (nslots//block + len(arrays))*8*limit*config.ci_reps
+    elif config.hac_bandwidth != "auto":
+        work += nslots*8*limit*config.hac_bandwidth
     result["estimated_work"] = int(np.ceil(work))
     if work>config.inference_max_work:
-        result.update(status="resource_limit",reason="HAC 工作量超过上限；未截短样本或删减配置")
+        result.update(status="resource_limit",reason="相关性区间工作量超过上限；未截短样本或删减配置")
         return result
     # Rescaling once before powers avoids overflow without changing correlations.
     arrays = _scaled(arrays)
+    masks = [np.isfinite(a) for a in arrays]
     rows, primary = [], []
     for proxy,transform in [("return",lambda x:x),("absolute_return",np.abs),("squared_return",np.square)]:
         series = [transform(a) for a in arrays]
         for lag in range(1,limit+1):
             estimate,scores,pairs = acf_influence(series,lag)
-            rows.extend(interval_rows(estimate,scores,pairs,family="acf",proxy=proxy,lag=lag,config=config))
-            primary.append(primary_interval(estimate,scores,pairs,family="acf",proxy=proxy,lag=lag,config=config))
+            if config.include_hac_sensitivity:
+                rows.extend(interval_rows(estimate,scores,pairs,family="acf",proxy=proxy,lag=lag,config=config))
+            primary.append(primary_interval(estimate,scores,pairs,family="acf",proxy=proxy,lag=lag,config=config,masks=masks))
     for proxy,transform in [("absolute",np.abs),("squared",np.square)]:
         series = [transform(a) for a in arrays]
         for lag in list(range(-limit,0))+list(range(1,limit+1)):
             estimate,scores,pairs = pearson_influence(arrays,series,lag)
-            rows.extend(interval_rows(estimate,scores,pairs,family="leverage",proxy=proxy,lag=lag,config=config))
-            primary.append(primary_interval(estimate,scores,pairs,family="leverage",proxy=proxy,lag=lag,config=config))
+            if config.include_hac_sensitivity:
+                rows.extend(interval_rows(estimate,scores,pairs,family="leverage",proxy=proxy,lag=lag,config=config))
+            primary.append(primary_interval(estimate,scores,pairs,family="leverage",proxy=proxy,lag=lag,config=config,masks=masks))
     blocks,_ = coarse_fine_blocks([a[1:] for a in arrays],config.coarse_factor)
     coarse, fine = [c for c,f in blocks],[f for c,f in blocks]
     for lag in range(1,limit+1):
@@ -210,18 +279,20 @@ def dependence_uncertainty(sampled, config):
         reverse,sr,nr = pearson_influence(fine,coarse,-lag)
         estimate = forward-reverse if forward is not None and reverse is not None else None
         scores = [f-r for f,r in zip(sf,sr)] if estimate is not None else []
-        rows.extend(interval_rows(estimate,scores,min(nf,nr),family="timescale",proxy="difference",lag=lag,config=config,bounds=(-2.,2.)))
-        primary.append(primary_interval(estimate,scores,min(nf,nr),family="timescale",proxy="difference",lag=lag,config=config,bounds=(-2.,2.)))
+        if config.include_hac_sensitivity:
+            rows.extend(interval_rows(estimate,scores,min(nf,nr),family="timescale",proxy="difference",lag=lag,config=config,bounds=(-2.,2.)))
+        primary.append(primary_interval(estimate,scores,min(nf,nr),family="timescale",proxy="difference",lag=lag,config=config,bounds=(-2.,2.),masks=[np.isfinite(a) for a in coarse]))
     m = len(rows)
-    critical = float(norm.ppf(1-.05/(2*m))) if m else None
+    critical = float(norm.isf((1-config.confidence_level)/(2*m))) if m else None
     for row in rows:
         if row["status"] == "computed":
             bound = 2. if row["family"] == "timescale" else 1.
             margin = critical*row["standard_error"]
             row.update(familywise_lower=float(max(-bound,row["estimate"]-margin)),
                        familywise_upper=float(min(bound,row["estimate"]+margin)))
-    available = sum(r["status"]=="computed" for r in rows)
-    result.update(rows=rows,primary_rows=finalize_primary(primary),family_size=m,familywise_critical_value=critical,
-                  status="computed" if available==len(rows) and rows else "partially_computed" if available else "not_computable",
-                  reason=None if available else "没有满足样本、带宽和方差条件的区间；查看逐项原因")
+    status_rows = rows if config.ci_method == "auto" and config.hac_bandwidth == "auto" else primary
+    available = sum(r["status"]=="computed" for r in status_rows)
+    result.update(rows=rows,primary_rows=finalize_primary(primary, config.lag_adjustment),family_size=m,familywise_critical_value=critical,
+                  status="computed" if available==len(status_rows) and status_rows else "partially_computed" if available else "not_computable",
+                  reason=None if available else "主要推断不可用；查看各行的样本、方差或资源限制原因")
     return result

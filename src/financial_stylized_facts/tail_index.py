@@ -160,28 +160,48 @@ def fit_scale_segments(runs, config):
 def scale_estimates(runs, config, key, factor, budget):
     """Share the segment-wise block draws between kurtosis and both tail fits."""
     from scipy.stats import kurtosis
-    from .uncertainty import circular_indices
+    from .uncertainty import block_indices
 
     x = np.concatenate(runs)
-    block = max(1, round(len(x)**(1/3)))
-    row = {"point": sides(x), "n": len(x), "block": block, "reps": config.bootstrap_reps,
+    block = config.ci_block(len(x), max(1, round(len(x)**(1/3))))
+    method = "cbb" if config.ci_method == "auto" else config.ci_method
+    row = {"point": sides(x), "n": len(x), "block": block, "reps": config.ci_reps,
            "excess_kurtosis": float(kurtosis(x, bias=False)) if np.ptp(x) else None,
            "interval": [None, None], "valid_kurtosis_reps": 0,
            "draws": {"loss": [], "gain": []}, "reason": None}
-    cost = len(x)*config.bootstrap_reps
+    seed = seed_for(config,key,f"tail-index-{factor}")
+    row.update(ci_method=method, confidence_level=config.confidence_level, seed_entropy=seed.entropy,
+               segment_lengths=[len(a) for a in runs],
+               tail_intervals={side: [None,None] for side in row["draws"]})
+    if method == "hac":
+        row["status"] = "unsupported"
+        row["reason"] = "HAC 未实现峰度和尾部阈值重拟合区间"
+        return row, 0
+    cost = len(x)*config.ci_reps
     if not cost or cost > budget:
+        row["status"] = "disabled" if not cost else "resource_limit"
         row["reason"] = "关闭重抽样" if not cost else "超出路径重抽样预算"
         return row, 0
-    rng = np.random.default_rng(seed_for(config,key,f"tail-index-{factor}"))
+    if all(len(a) <= block for a in runs):
+        row.update(status="degenerate", reason="各连续段至多一个整块，分布统计量没有重采样变异")
+        return row, 0
+    rng = np.random.default_rng(seed)
     draws = []
-    for _ in range(config.bootstrap_reps):
-        sample = np.concatenate([a[circular_indices(len(a), min(len(a), block), rng)] for a in runs])
+    for _ in range(config.ci_reps):
+        sample = np.concatenate([a[block_indices(len(a), min(len(a), block), rng, method)] for a in runs])
         if np.ptp(sample):
             draws.append(float(kurtosis(sample, bias=False)))
         for side, fit in sides(sample).items():
             if fit["k"] is not None:
                 row["draws"][side].append(fit["k"])
     row["valid_kurtosis_reps"] = len(draws)
-    if len(draws) >= .9*config.bootstrap_reps:
-        row["interval"] = np.percentile(draws, [2.5,97.5]).tolist()
+    quantiles = [(1-config.confidence_level)/2, (1+config.confidence_level)/2]
+    for side, values in row["draws"].items():
+        if len(values) >= .9*config.ci_reps:
+            row["tail_intervals"][side] = np.quantile(values, quantiles).tolist()
+    if len(draws) >= .9*config.ci_reps:
+        row["interval"] = np.quantile(draws, quantiles).tolist()
+    row["status"] = "computed" if row["interval"][0] is not None else "not_computable"
+    if row["status"] == "not_computable":
+        row["reason"] = "峰度的有效重复次数不足"
     return row, cost

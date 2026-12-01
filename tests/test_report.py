@@ -112,12 +112,15 @@ def test_cli_accepts_scale_window_and_threshold_settings(tmp_path):
                   "price": 100*np.exp(.001*np.sin(np.arange(61))), "volume": np.arange(61)}).to_csv(p, index=False)
     out = tmp_path / "cli-report"
     proc = subprocess.run([sys.executable, "-m", "financial_stylized_facts", "analyze", str(p),
+                           "--ci-method","mbb","--block-length","cube_root","--bootstrap-samples","200",
+                           "--confidence-level",".90","--lag-adjustment","bonferroni",
                            "--output", str(out), "--frequency", "1min", "--aggregation-factors", "1", "3", "6",
                            "--rms-window", "4", "--burst-threshold", "2", "--volatility-max-lag", "40",
                            "--stability-blocks", "3", "--volume-kind", "interval", "--volume-unit", "shares",
                            "--coarse-factor", "3", "--min-pairs", "4"], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     result = json.loads((out / "results.json").read_text())
+    assert result["config"]["ci_method"] == "mbb" and result["config"]["confidence_level"] == .9
     assert result["config"]["aggregation_factors"] == [1, 3, 6]
     assert [r["n"] for r in result["groups"][0]["aggregation"]["scales"]] == [60, 20, 10]
     assert result["groups"][0]["intermittency"]["window"] == 4

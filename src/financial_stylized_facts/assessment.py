@@ -22,9 +22,14 @@ def block_evidence(group, config, metric, reference=0.):
     """Missing/degenerate blocks cannot be silently dropped from sensitivity."""
     blocks = {b["block_length"]: b for b in group["uncertainty"]["blocks"]}
     rows = []
-    for length in config.bootstrap_block_lengths:
+    lengths = group["uncertainty"].get("block_lengths", config.bootstrap_block_lengths) if (
+        config.block_length is not None or config.ci_method != "auto") else config.bootstrap_block_lengths
+    for length in lengths:
         block = blocks.get(length, {})
         row = next((r for r in block.get("intervals", []) if r["metric"] == metric), {})
+        if not row and group["uncertainty"].get("reason"):
+            row = {"status":block.get("status",group["uncertainty"].get("status")),
+                   "reason":block.get("reason") or group["uncertainty"]["reason"]}
         rows.append({"block_length": length, **row})
     complete = bool(rows) and all(r.get("status") == "computed" and r.get("lower") is not None
                                   and r.get("upper") is not None for r in rows)
@@ -66,7 +71,7 @@ def primary_lag_evidence(group, config, family, proxy):
     by_lag = {r['lag']: r for r in inference['primary_rows']
               if r['family']==family and r['proxy']==proxy and r['lag']>0}
     sensitivity = []
-    for b in config.hac_bandwidths:
+    for b in (config.hac_bandwidths if config.include_hac_sensitivity else ()):
         selected = []
         for lag in range(1,maximum+1):
             source = next((r for r in inference['rows'] if r['family']==family and r['proxy']==proxy
@@ -75,7 +80,7 @@ def primary_lag_evidence(group, config, family, proxy):
             se = r.get('standard_error')
             r['p_value'] = float(2*norm.sf(abs(r['estimate']/se))) if r.get('status')=='computed' and se else None
             selected.append(r)
-        holm_family(selected)
+        holm_family(selected, config.lag_adjustment)
         sensitivity.append({'bandwidth':b, 'computed_lags':sum(r.get('status')=='computed' for r in selected),
                             'positive_lags':[i+1 for i,r in enumerate(selected) if r['reject'] and r['estimate']>0],
                             'negative_lags':[i+1 for i,r in enumerate(selected) if r['reject'] and r['estimate']<0]})
@@ -96,11 +101,11 @@ def primary_lag_evidence(group, config, family, proxy):
             'inference_status':'computed' if count==maximum else 'partial' if count else 'unavailable',
             'reason':None if count==maximum else inference.get('reason') or '部分预设滞后未满足样本或方差条件',
             'bandwidths':[r.get('bandwidth') for r in rows], 'sensitivity':sensitivity,
-            'method':'primary_size_based_hac_holm', 'family_scope':f'{family}/{proxy}/positive_lags'}
+            'method':inference.get('primary_method', 'primary_size_based_hac_holm'), 'family_scope':f'{family}/{proxy}/positive_lags'}
 
 
 def primary_skew_evidence(group, config):
-    primary = config.bootstrap_block_lengths[0]
+    primary = (group["uncertainty"].get("block_lengths") or config.bootstrap_block_lengths)[0]
     e = block_evidence(group, replace(config,bootstrap_block_lengths=(primary,)), 'quantile_skewness')
     e.update(primary_block_length=primary, sensitivity=block_evidence(group,config,'quantile_skewness'),
              inference_status='computed' if e['complete'] else 'unavailable')
@@ -144,7 +149,7 @@ def add_directional_assessments(rows, config):
         else:
             neg, pos = e["negative_lags"], e["positive_lags"]
             direction = "mixed" if neg and pos else "coarse_leads_fine" if neg else "fine_leads_coarse" if pos else "undetermined"
-            state = "supported" if neg or pos else "not_detected" if e["complete"] and not e["sensitive_lags"] else "inconclusive"
+            state = "supported" if neg or pos else "not_detected" if e["complete"] and (config.ci_method != "auto" or not e["sensitive_lags"]) else "inconclusive"
             alignment = "mixed" if neg and pos else "consistent" if neg else "opposite" if pos else "inconclusive"
             _directional_result(row, state, direction, alignment, "coarse_fine_correlation_difference")
             row["notes"].append("经典方向为粗波动在前的相关更强；方向结论仅覆盖取得区间支持的滞后，不代表因果。")
@@ -215,7 +220,7 @@ def assess(group, config):
         e = primary_skew_evidence(group, config)
         supported = e["positive"] or e["negative"]
         direction = "右偏" if skew > 0 else "左偏" if skew < 0 else "对称"
-        text = f"收益分布的四分位形状{direction}；" + (f"主要块长 {e['primary_block_length']} 的 95% 区间不含零。" if supported else "主要偏度区间包含零。" if e["complete"] else "主要偏度区间不可计算。")
+        text = f"收益分布的四分位形状{direction}；" + (f"主要块长 {e['primary_block_length']} 的 {config.confidence_level:.0%} 区间不含零。" if supported else "主要偏度区间包含零。" if e["complete"] else "主要偏度区间不可计算。")
         add(3, "supported" if supported else "not_detected" if e["complete"] else "insufficient_data", f"{direction}有区间支持" if supported else "未检出偏度不对称" if e["complete"] else "偏度区间样本不足",
             text, [metric("分位数偏度", skew), metric("普通偏度", asym["skewness"])], level="interval" if supported else "descriptive", evidence=e)
 
@@ -356,6 +361,13 @@ def assess(group, config):
         va = vol["correlations"]["absolute"]
         ep = block_evidence(group, config, "volume_abs_pearson")
         er = block_evidence(group, config, "volume_abs_spearman")
+        if config.ci_method == "hac" and "volume_lag" in group:
+            pearson = next((r for r in group["volume_lag"]["inference"]["rows"]
+                            if r["proxy"] == "absolute" and r["lag"] == 0), {})
+            complete = pearson.get("status") == "computed"
+            ep = dict(complete=complete, positive=complete and pearson["lower"] > 0,
+                      negative=complete and pearson["upper"] < 0, reference=0.,
+                      intervals=[pearson], method="hac")
         supported = ep["positive"] and er["positive"]
         point = va["pearson"] is not None and va["spearman"] is not None and va["pearson"] > 0 and va["spearman"] > 0
         add(10, "supported" if supported else "indicative" if point else "mixed", "同期量价正相关有支持" if supported else "同期有正相关迹象" if point else "同期未见一致正相关",
@@ -377,7 +389,7 @@ def assess(group, config):
             if follow:
                 descriptions.append("波动在前的正相关：lag " + ", ".join(map(str, follow)))
             if not descriptions:
-                descriptions.append("前后滞后尚无两种波动指标、各带宽一致的正相关区间支持")
+                descriptions.append("前后滞后尚无两种波动指标一致的正相关区间支持")
             signed_negative = [k for k in le["negative_lags"] if k != 0]
             if signed_negative:
                 descriptions.append("负相关获得区间支持的 lag：" + ", ".join(map(str, signed_negative)))
@@ -417,14 +429,14 @@ def assess(group, config):
         if e.get('inference_status')=='unavailable':
             rows[i]['inference_reason']=e.get('reason') or '主要区间未满足样本或方差条件'
         sensitivity=e.get('sensitivity')
-        if isinstance(sensitivity,list):
+        if isinstance(sensitivity,list) and config.ci_method == "auto":
             ready=[x for x in sensitivity if x['computed_lags']==e.get('requested_lags')]
             signs=set(e.get('negative_lags',[])) if e.get('negative_lags') else set(e.get('positive_lags',[]))
             side='negative_lags' if e.get('negative_lags') else 'positive_lags'
             if signs:
                 matches=sum(bool(signs.intersection(x[side])) for x in ready)
                 rows[i]['stability_summary']=f'补充带宽：{matches}/{len(ready)} 个完整方案也检出相同方向；{len(sensitivity)-len(ready)} 个方案覆盖不完整。'
-        elif isinstance(sensitivity,dict) and e.get('complete'):
+        elif isinstance(sensitivity,dict) and e.get('complete') and config.ci_method == 'auto':
             ready=[x for x in sensitivity.get('intervals',[]) if x.get('status')=='computed']
             side='negative' if e.get('negative') else 'positive' if e.get('positive') else None
             if side:
