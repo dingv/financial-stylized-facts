@@ -343,14 +343,17 @@ def assess(group, config):
     vp = group["volatility_persistence"]
     primary = vp["loglog_decay"]
     start, end = primary["start"], primary["end"]
-    labels = {"indicative": "波动相关缓慢衰减获部分支持", "mixed": "未见一致的缓慢衰减",
-              "inconclusive": "远端持续性证据不足", "insufficient_data": "无法评估"}
+    labels = {"supported":"缓慢衰减有统计支持", "indicative":"有缓慢衰减迹象",
+              "inconclusive":"远端或衰减形态证据不足", "insufficient_data":"数据不足或拟合不可靠"}
     points = {r["lag"]: r["acf"] for r in primary["rows"]}
+    far, beta_ci = primary["far_mean"], primary["beta_interval"]
     add(8, primary["conclusion"], labels[primary["conclusion"]], primary["summary"],
-        [metric(f"绝对收益 ACF({k})", points.get(k)) for k in (start,end)] +
-        [metric("幂律指数 β", primary["beta"])],
-        level="descriptive" if primary["status"] == "computed" else "unavailable",
-        evidence={k:v for k,v in primary.items() if k != "rows"})
+        [metric("绝对收益 ACF(5)", points.get(5)),
+         dict(metric(f"远端 Mean ACF（{far['start']}–{end}）",far["estimate"]), lower=far["lower"],upper=far["upper"]),
+         dict(metric("幂律指数 β",primary["beta"]),lower=beta_ci["lower"],upper=beta_ci["upper"])],
+        level="interval" if primary["conclusion"]=="supported" else "unavailable" if primary["conclusion"]=="insufficient_data" else "descriptive",
+        evidence={k:v for k,v in primary.items() if k not in ("rows","bootstrap_draws")})
+    rows["8"]["rule_id"] = "sf8.finite-decay.v1"
     rows["8"]["references"] = ["volatility_persistence.loglog_decay"]
 
     ev = [lag_evidence(group, config, "leverage", p) for p in ("absolute", "squared")]

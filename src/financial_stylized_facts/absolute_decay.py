@@ -1,6 +1,7 @@
 """Finite-range absolute-return decay on Pearson pairs at their original lags."""
 import numpy as np
 from .decay import fit_decay
+from .decay_inference import decay_intervals, classify
 
 
 def _pearson(moments, n):
@@ -12,7 +13,7 @@ def _pearson(moments, n):
         return np.where(valid, np.clip((xy-x*y/n)/denominator, -1, 1), np.nan)
 
 
-def _pair_interval(parts, n, block, reps, rng):
+def _pair_interval(parts, n, block, reps, rng, level=.95):
     # Resample starts of already aligned lag pairs within each continuous run.
     totals = np.zeros((reps, 5))
     variable = False
@@ -32,7 +33,7 @@ def _pair_interval(parts, n, block, reps, rng):
     estimates = _pearson(totals, n)
     if not variable or not np.all(np.isfinite(estimates)):
         return None, None
-    return tuple(map(float, np.quantile(estimates, [.025, .975])))
+    return tuple(map(float, np.quantile(estimates, [(1-level)/2, (1+level)/2])))
 
 
 def loglog_decay(segments, config):
@@ -51,8 +52,16 @@ def loglog_decay(segments, config):
                   reps=reps, block_length=block, interval_reason=None if intervals else
                   ("已关闭重抽样" if not reps else "超过重抽样工作量预算"),
                   status="insufficient_data", conclusion="insufficient_data")
+    result.update(bootstrap_draws=[], confidence_level=config.confidence_level)
+    start_far = max(1,(4*end+4)//5)
+    result["far_mean"] = dict(start=start_far,end=end,k=end-start_far+1,proxy="absolute_decay_far",
+        estimate=None,lower=None,upper=None,status="insufficient_data",reason="远端预设范围缺少有效配对",
+        ci_method=config.correlation_method,confidence_level=config.confidence_level)
+    result["beta_interval"] = dict(method="cbb" if config.ci_method=="auto" else config.ci_method,
+        lower=None,upper=None,status="insufficient_data",reason="原始样本无法拟合",valid_reps=0,
+        failed_reps=0,degenerate_reps=0,boundary_reps=0,confidence_level=config.confidence_level)
     scale = max((a.max() for a in runs), default=0.)
-    if end < 6 or not scale:
+    if not scale:
         result["summary"] = "拟合需要至少八个预设滞后点和有变化的绝对收益。"
         return result
     runs = [a/scale for a in runs]
@@ -71,13 +80,15 @@ def loglog_decay(segments, config):
         if np.isfinite(estimate):
             row["acf"] = float(estimate)
             if intervals:
-                row["lower"], row["upper"] = _pair_interval(parts, pairs, block, reps, rng)
+                row["lower"], row["upper"] = _pair_interval(parts, pairs, block, reps, rng, config.confidence_level)
 
     rows = result["rows"][4:]
     if len(rows) < 8:
+        decay_intervals(result,runs,config)
         result["summary"] = "拟合需要至少八个预设滞后点；已保留可计算的相关系数。"
         return result
     if any(r["acf"] is None for r in rows):
+        decay_intervals(result,runs,config)
         result["summary"] = f"lag 5–{end} 的配对或方差不足，无法评估完整范围。"
         return result
     result["status"] = "computed"
@@ -89,12 +100,7 @@ def loglog_decay(segments, config):
                   r_squared=fit["r_squared"], fit_method="original_scale_signed_acf",
                   nonpositive_lags=int(sum(acf <= 0)), fit_boundary=fit["boundary"])
     summary = f"lag 5–{end} 在原尺度拟合全部相关系数（含 {int(sum(acf <= 0))} 个非正值）。"
-    endpoint = rows[-1]["lower"]
-    if not fit["boundary"] and 0 < beta < 1 and (fit["r_squared"] or 0) > 0 and acf[-1] < acf[0]:
-        if endpoint is not None and endpoint > 0:
-            result.update(conclusion="indicative", summary=summary+"远端仍有正相关，衰减的具体形式尚不明确。")
-        else:
-            result.update(conclusion="inconclusive", summary=summary+"远端的正相关缺少区间支持。")
-    else:
-        result.update(conclusion="mixed", summary=summary+"拟合未呈现预设的缓慢下降形态。")
+    decay_intervals(result,runs,config)
+    result["conclusion"], note = classify(result)
+    result["summary"] = summary + f"远端取 lag {start_far}–{end}。" + note
     return result

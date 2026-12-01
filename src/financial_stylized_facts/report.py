@@ -581,17 +581,27 @@ def _absolute_decay_plot(primary, directory, group_id):
     acf, lower, upper = (np.array([row[field] for row in rows], dtype=float)
                          for field in ("acf","lower","upper"))
     positive = np.all(acf[np.isfinite(acf)] > 0) and np.all(lower[np.isfinite(lower)] > 0)
-    ax.set(xscale="log", yscale="log" if positive else "linear",
+    ax.set(xscale="log",
            xlabel="Lag (base observations)", ylabel="Absolute-return correlation")
-    if not positive:
+    if positive:
+        ax.set_yscale("log")
+    else:
+        # Keep a visible linear neighbourhood of zero in correlation units.
+        extent = np.nanmax(np.abs(np.concatenate([acf, lower, upper])))
+        ax.set_yscale("symlog", linthresh=max(.001,.05*extent))
         ax.axhline(0, color="#999", lw=.8)
     if np.any(np.isfinite(lower)):
-        ax.fill_between(k, lower, upper, color="#83b6c7", alpha=.32, label="Pointwise 95% MBB CI")
+        ax.fill_between(k, lower, upper, color="#83b6c7", alpha=.32, label=f"Pointwise {primary['confidence_level']:.0%} MBB CI")
     ax.plot(k, acf, color="#246176", lw=1.35, label="Observed ACF")
     if primary["beta"] is not None:
         fit_lags = k[k >= primary["start"]]
         ax.plot(fit_lags, primary["amplitude"]*fit_lags**-primary["beta"], "--",
-                color="#af511e", label=f"Power-law fit from lag 5   β = {primary['beta']:.3f}")
+                color="#af511e", label=f"Fit β={primary['beta']:.3f}")
+        anchor = primary["amplitude"]*primary["start"]**-primary["beta"]
+        if anchor > 0:
+            for shape, color, style in ((.2,"#677489",":"),(.4,"#748755","-.")):
+                ax.plot(fit_lags,anchor*(fit_lags/primary["start"])**-shape,style,color=color,
+                        lw=1.2,label=f"Ref β={shape}")
     from matplotlib.ticker import FuncFormatter
     ticks = sorted({1,5,primary["end"]} | {j for j in (2,10,20,50,100) if j <= primary["end"]})
     ax.set_xticks(ticks, labels=[str(j) for j in ticks])
@@ -938,6 +948,19 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
     pd.DataFrame(assessment_rows).to_csv(output_dir / "assessment.csv", index=False)
     pd.DataFrame(fano_rows).to_csv(output_dir/'intermittency.csv',index=False)
     pd.DataFrame(reference_rows).to_csv(output_dir/'conditional_inference.csv',index=False)
+    decay_results, beta_draws = [], []
+    for g in result["groups"]:
+        primary = g["volatility_persistence"]["loglog_decay"]
+        row = {"asset_id":g["asset_id"], "path_id":g["path_id"],
+               **{key:value for key,value in primary.items() if key not in ("rows","far_mean","beta_interval","bootstrap_draws")}}
+        for field in ("far_mean","beta_interval"):
+            row.update({f"{field}_{key}": value for key,value in primary[field].items()})
+        beta_draws.extend({"asset_id":g["asset_id"],"path_id":g["path_id"],**draw}
+                          for draw in primary["bootstrap_draws"])
+        decay_results.append(row)
+    pd.DataFrame(beta_draws,columns=["asset_id","path_id","rep","beta","drop","status"]).to_csv(
+        output_dir/"absolute_decay_bootstrap.csv", index=False)
+    pd.DataFrame(decay_results).to_csv(output_dir/"absolute_decay_inference.csv", index=False)
     pd.DataFrame(loglog_rows, columns=["asset_id","path_id","lag","pairs","acf","lower","upper"]).to_csv(
         output_dir/"absolute_decay.csv", index=False)
     pd.DataFrame(decay_rows).to_csv(output_dir/'decay_models.csv',index=False)

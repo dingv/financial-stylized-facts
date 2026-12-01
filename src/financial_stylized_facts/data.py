@@ -23,7 +23,7 @@ class AnalysisConfig:
     aggregation_factors: tuple[int, ...] = (1, 2, 3, 5, 10, 15, 20, 30, 40, 60)
     rms_window: int = 20
     burst_threshold: float = 3.0
-    volatility_max_lag: int = 300
+    volatility_max_lag: int = 100
     stability_blocks: int = 4
     volume_kind: str = "none"
     volume_unit: str | None = None

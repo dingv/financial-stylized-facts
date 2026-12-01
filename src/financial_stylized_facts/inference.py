@@ -236,12 +236,12 @@ def mean_acf_point(acf, proxy, config):
                 reason="预设范围内有不可计算的 ACF" if not complete else "整体区间未计算")
 
 
-def joint_acf_interval(row, joint_scores, masks, config):
+def joint_acf_interval(row, joint_scores, masks, config, *, max_lag=None):
     """The derivative of a fixed equal-weight mean is the mean of its derivatives."""
     k = row["k"]
     ci = primary_interval(row["estimate"], [score/k for score in joint_scores],
                           row["minimum_pairs"], family="mean_acf", proxy=row["proxy"],
-                          lag=k, config=config, masks=masks)
+                          lag=k if max_lag is None else max_lag, config=config, masks=masks)
     for key in ("lower", "upper", "standard_error", "status", "reason", "required_pairs",
                 "bandwidth", "block_length", "bootstrap_samples", "seed"):
         row[key] = ci.get(key)

@@ -133,7 +133,7 @@ def summarize(group, config, sampled):
     persistence = group["volatility_persistence"]
     primary = persistence["loglog_decay"]
     add(8, "computed" if primary["status"] == "computed" else "not_computable",
-        primary["summary"] + f" 终点对应 {lag_label(config, config.volatility_max_lag)}。", "预设范围的逐滞后 Pearson 相关及双对数拟合。",
+        primary["summary"] + f" 终点对应 {lag_label(config, config.volatility_max_lag)}。", "预设范围内的配对 Pearson 相关、原尺度幂律拟合及远端平均相关。",
         ["volatility_persistence.loglog_decay"])
 
     volume = group["volume_volatility"]
