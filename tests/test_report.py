@@ -171,6 +171,10 @@ def test_conditional_report_exports_aligned_residuals(tmp_path):
     text = (out/"index.html").read_text()
     assert "连续段 1" in text
     assert text.count("data:image/png;base64,") == 16
+    fact4 = text.split('id="g0000-fact-4">', 1)[1].split("</section>", 1)[0]
+    assert fact4.count("<img ") == 2 and "<table" not in fact4
+    assert "最短尺度超额峰度" in fact4 and "最长尺度超额峰度" in fact4
+    assert "从 2 倍间隔起缺少残差估计" in fact4
     fp = pd.read_csv(out/"first_passage.csv")
     assert len(fp) == 120 and set(fp.direction) == {"up","down"}
     assert fp.elapsed_seconds.iloc[-1] == 1200

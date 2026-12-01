@@ -239,38 +239,38 @@ def _pareto_plots(result, returns, directory, group_id):
     images = {"pareto": _save(fig, directory/paths["pareto"])}
     if not result["scales"]:
         return paths, images
-    fig = _figure(height=6.4)
     from matplotlib.patches import Patch
-    panels = fig.subplots(2, 2, sharex=True, sharey=True)
+    fig = _figure(height=3.5)
+    axes = fig.subplots(1, 2, sharey=True)
     scales = result["scales"]
-    styles = [("raw", -.17, "#397ba3", "Raw"), ("standardized_residual", .17, "#c77d55", "GARCH residual")]
-    for paired, axes in enumerate(panels):
-        for ax, side in zip(axes, ("loss", "gain")):
-            plotted = False
-            for i, scale in enumerate(scales.values()):
-                for field, offset, color, label in (styles if paired else styles[:1]):
-                    estimate = scale["paired"].get(field) if paired else scale
-                    if estimate is None:
-                        continue
-                    pos = i+offset if paired else i
-                    draws = estimate["draws"][side]
-                    if len(draws) >= 2:
-                        ax.boxplot(draws, positions=[pos], widths=.28, manage_ticks=False,
-                                   patch_artist=True, boxprops={"facecolor":color},
-                                   medianprops={"color":"black"}, flierprops={"markersize":2})
-                    point = estimate["point"][side]["k"]
-                    if point is not None:
-                        ax.plot(pos, point, ".", color=color)
-                        plotted = True
-            if not plotted:
-                ax.text(.5,.5,"Insufficient data", transform=ax.transAxes, ha="center")
-            ax.set_xticks(range(len(scales)), [str(n) for n in scales])
-            ax.set(title=side.title()+" tail / "+("matched" if paired else "full raw"), yscale="log")
-            _style(ax)
-        axes[0].set_ylabel("Tail index k")
-    for ax in panels[-1]:
-        ax.set_xlabel("Base intervals")
-    panels[1,1].legend(handles=[Patch(color=c, label=l) for _,_,c,l in styles])
+    for ax, side in zip(axes, ("loss", "gain")):
+        plotted = False
+        for i, scale in enumerate(scales.values()):
+            residual = scale["paired"].get("standardized_residual")
+            for estimate, pos, color in ((scale, i-.17 if residual else i, "#397ba3"),
+                                         (residual, i+.17, "#c77d55")):
+                if estimate is None:
+                    continue
+                draws = estimate["draws"][side]
+                if len(draws) >= 2:
+                    ax.boxplot(draws, positions=[pos], widths=.28, manage_ticks=False,
+                               patch_artist=True, boxprops={"facecolor":color},
+                               medianprops={"color":"black"}, flierprops={"markersize":2})
+                    plotted = True
+                point = estimate["point"][side]["k"]
+                if point is not None:
+                    ax.plot(pos, point, ".", color=color)
+                    plotted = True
+        if not plotted:
+            ax.text(.5,.5,"Insufficient data", transform=ax.transAxes, ha="center")
+        ax.set_xticks(range(len(scales)), [str(n) for n in scales])
+        ax.set(title=side.title()+" tail", yscale="log", xlabel="Base intervals")
+        _style(ax)
+    axes[0].set_ylabel("Tail index k")
+    handles = [Patch(color="#397ba3", label="Raw")]
+    if any(s["paired"].get("standardized_residual") for s in scales.values()):
+        handles.append(Patch(color="#c77d55", label="GARCH residual"))
+    axes[1].legend(handles=handles)
     paths["pareto_scales"] = f"figures/{group_id}-pareto-scales.png"
     images["pareto_scales"] = _save(fig, directory/paths["pareto_scales"])
     return paths, images
@@ -509,32 +509,27 @@ def _diagnostic_plots(sampled, diagnostics, rms, config, directory, group_id):
 
     fig = _figure(height=3.5)
     scales = diagnostics["pareto"]["scales"]
-    axes = fig.subplots(1, 2, sharey=True)
-    for ax, paired in zip(axes, (False, True)):
-        series = [("raw", "Raw", "#397ba3")]
-        if paired:
-            series.append(("standardized_residual", "GARCH residual", "#c77d55"))
-        for field, label, color in series:
-            points = [(factor, row["paired"][field] if paired else row)
-                      for factor,row in scales.items() if not paired or field in row["paired"]]
-            if not points:
-                continue
-            x, values = zip(*points)
-            ax.plot(x, [r["excess_kurtosis"] for r in values], "o-", label=label, color=color, ms=3)
-            bounds = np.asarray([r["interval"] for r in values], dtype=float)
-            ax.fill_between(x, bounds[:,0], bounds[:,1], color=color, alpha=.18)
-            ax.vlines(x, bounds[:,0], bounds[:,1], color=color, alpha=.45)
-        if ax.lines:
-            ax.legend()
-        else:
-            ax.text(.5,.5,"Insufficient data", transform=ax.transAxes, ha="center")
-        ax.axhline(0, color="#555555", ls="--", lw=.8)
-        ax.set(title="Matched observations" if paired else "Full raw sample",
-               xlabel="Base intervals", xscale="log")
-        if scales:
-            ax.set_xticks(list(scales), [str(k) for k in scales], rotation=40)
-        _style(ax)
-    axes[0].set_ylabel("Excess kurtosis")
+    ax = fig.subplots()
+    for field, label, color in (("raw", "Raw", "#397ba3"),
+                                ("standardized_residual", "GARCH residual", "#c77d55")):
+        points = [(factor, row if field == "raw" else row["paired"][field])
+                  for factor, row in scales.items() if field == "raw" or field in row["paired"]]
+        if not points:
+            continue
+        x, values = zip(*points)
+        ax.plot(x, [r["excess_kurtosis"] for r in values], "o-", label=label, color=color, ms=3)
+        bounds = np.asarray([r["interval"] for r in values], dtype=float)
+        ax.fill_between(x, bounds[:,0], bounds[:,1], color=color, alpha=.18)
+        ax.vlines(x, bounds[:,0], bounds[:,1], color=color, alpha=.45)
+    if ax.lines:
+        ax.legend()
+    else:
+        ax.text(.5,.5,"Insufficient data", transform=ax.transAxes, ha="center")
+    ax.axhline(0, color="#555555", ls="--", lw=.8)
+    ax.set(xlabel="Base intervals", ylabel="Excess kurtosis", xscale="log")
+    if scales:
+        ax.set_xticks(list(scales), [str(k) for k in scales])
+    _style(ax)
     paths["aggregation"] = f"figures/{group_id}-aggregation.png"
     embedded["aggregation"] = _save(fig, directory/paths["aggregation"])
 
