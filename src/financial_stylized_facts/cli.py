@@ -52,7 +52,7 @@ def main(argv=None):
     analyze.add_argument("--max-grid-points", type=int, default=2_000_000)
     analyze.add_argument("--price-type", default="unspecified")
     analyze.add_argument("--allow-missing-prices", action="store_true", help="保留空白价格及缺口；仍拒绝非数值、非正值和无穷大")
-    analyze.add_argument("--aggregation-factors", type=int, nargs="+", default=[1, 5, 10, 20], help="基本采样间隔的整数倍，非重叠聚合")
+    analyze.add_argument("--aggregation-factors", type=int, nargs="+", default=[1, 2, 3, 5, 10, 15, 20, 30, 40, 60], help="基本采样间隔的整数倍，非重叠聚合")
     analyze.add_argument("--rms-window", type=int, default=20, help="滚动 RMS 的基础收益观测数")
     analyze.add_argument("--burst-threshold", type=float, default=3.0, help="大幅波动阈值：偏离本路径均值的标准差倍数")
     analyze.add_argument("--volatility-max-lag", type=int, default=300, help="长范围绝对收益 ACF 的最大基础间隔数")

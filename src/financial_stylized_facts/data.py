@@ -20,7 +20,7 @@ class AnalysisConfig:
     max_grid_points: int = 2_000_000
     price_type: str = "unspecified"
     allow_missing_prices: bool = False
-    aggregation_factors: tuple[int, ...] = (1, 5, 10, 20)
+    aggregation_factors: tuple[int, ...] = (1, 2, 3, 5, 10, 15, 20, 30, 40, 60)
     rms_window: int = 20
     burst_threshold: float = 3.0
     volatility_max_lag: int = 300

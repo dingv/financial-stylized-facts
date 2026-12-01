@@ -110,6 +110,7 @@ def test_single_extreme_is_kept_and_disclosed():
 
 def test_aggregation_reports_sample_based_partial_scope():
     g,c = example()
+    g['aggregation']['scales'] = g['aggregation']['scales'][:4]
     g['aggregation']['scales'][-1]['n'] = 20
     result = assess(g,c)['by_fact']['4']
     assert result['evidence']['partial_scope']
@@ -184,3 +185,15 @@ def test_degenerate_fitted_residual_is_unavailable_not_no_heavy_tails():
     a=assess(g,c)['by_fact']['7']
     assert a['conclusion']=='insufficient_data' and a['evidence_level']=='unavailable'
     assert a['evidence']['segments'][0]['tail_pattern'] is None
+
+
+def test_aggregation_uses_all_raw_kurtoses_and_ignores_rmse():
+    group, config = example()
+    rows = group["aggregation"]["scales"][:4]
+    group["aggregation"]["scales"] = rows
+    for row, kurtosis in zip(rows, [8, 2, 3, -1]):
+        row.update(excess_kurtosis=kurtosis, normal_quantile_rmse=None)
+    fact = assess(group, config)["by_fact"]["4"]
+    assert fact["conclusion"] == "indicative"
+    assert not fact["evidence"]["monotonic"]
+    assert fact["evidence"]["absolute_kurtosis_log_scale_slope"] < 0

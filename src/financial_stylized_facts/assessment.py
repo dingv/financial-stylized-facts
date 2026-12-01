@@ -2,15 +2,16 @@
 
 Point estimates are unchanged; unavailable inference is recorded separately.
 """
-from math import erfc, sqrt
+from math import erfc, sqrt, log
 from dataclasses import replace
 from scipy.stats import norm
 from .inference import holm_family
 
 
+from .diagnostics import effective_scales
 from .findings import at_lag, lag_label, number
 
-RULE_VERSION = "6"
+RULE_VERSION = "7"
 NORMAL_TAIL_3 = erfc(3 / sqrt(2))
 FACT_NAMES = ["收益线性相关较弱", "厚尾", "涨跌不对称", "聚合高斯化", "间歇性", "波动聚集",
               "条件厚尾", "波动相关缓慢衰减", "杠杆效应", "成交量与波动相关", "时间尺度不对称"]
@@ -218,27 +219,26 @@ def assess(group, config):
         add(3, "supported" if supported else "not_detected" if e["complete"] else "insufficient_data", f"{direction}有区间支持" if supported else "未检出偏度不对称" if e["complete"] else "偏度区间样本不足",
             text, [metric("分位数偏度", skew), metric("普通偏度", asym["skewness"])], level="interval" if supported else "descriptive", evidence=e)
 
-    scales = group["aggregation"]["scales"]
-    configured_scales = scales
-    scales = []
-    for scale in configured_scales:
-        if scale["n"] < 100 or scale["excess_kurtosis"] is None or scale["normal_quantile_rmse"] is None:
-            break
-        scales.append(scale)
+    configured_scales = group["aggregation"]["scales"]
+    scales = list(effective_scales(configured_scales))
     if len(scales) < 2:
         unavailable(4, "从最短尺度起，至少需要两个连续配置尺度各有 100 条可计算收益。")
     else:
         first, last = scales[0], scales[-1]
-        closer = abs(last["excess_kurtosis"]) < abs(first["excess_kurtosis"]) and last["normal_quantile_rmse"] < first["normal_quantile_rmse"]
-        monotonic = all(abs(b["excess_kurtosis"]) <= abs(a["excess_kurtosis"]) and b["normal_quantile_rmse"] <= a["normal_quantile_rmse"] for a,b in zip(scales, scales[1:]))
+        x = [log(row["factor"]) for row in scales]
+        distance = [abs(row["excess_kurtosis"]) for row in scales]
+        mean_x, mean_y = sum(x)/len(x), sum(distance)/len(distance)
+        slope = sum((v-mean_x)*(y-mean_y) for v,y in zip(x,distance)) / sum((v-mean_x)**2 for v in x)
+        closer = slope < 0
+        monotonic = all(b <= a for a,b in zip(distance, distance[1:]))
         text = f"从 {lag_label(config, factor=first['factor'])} 到 {lag_label(config, factor=last['factor'])}，"
-        text += "峰度与分位数距离都趋近高斯" if closer else "峰度与分位数距离没有共同趋近高斯"
+        text += "原始收益超额峰度整体趋近 0" if closer else "原始收益超额峰度未呈现整体趋近 0 的趋势"
         text += "；中间尺度存在反复。" if closer and not monotonic else "。"
         if len(scales) < len(configured_scales):
             text += " 全配置范围样本不足；以上仅为可评估的连续尺度范围。"
         add(4, "indicative" if closer else "mixed", "有聚合高斯化迹象" if closer else "未见一致趋势", text,
             [metric("最短尺度超额峰度", first["excess_kurtosis"]), metric("最长尺度超额峰度", last["excess_kurtosis"])],
-            evidence={"monotonic": monotonic, "scales": scales, "configured_scales": configured_scales,
+            evidence={"absolute_kurtosis_log_scale_slope": slope, "monotonic": monotonic, "scales": scales, "configured_scales": configured_scales,
                       "partial_scope": len(scales) < len(configured_scales), "minimum_returns_per_scale": 100})
 
     it = group["intermittency"]

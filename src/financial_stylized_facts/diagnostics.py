@@ -109,6 +109,14 @@ def aggregate_returns(segments, factor):
     return chunks, {"total_blocks": blocks, "invalid_blocks": invalid, "discarded_partial_slots": discarded}
 
 
+def effective_scales(rows):
+    """Configured prefix eligible for the raw-return trend assessment."""
+    for row in rows:
+        if row["n"] < 100 or row["excess_kurtosis"] is None:
+            break
+        yield row
+
+
 def scale_diagnostics(segments, factors):
     arrays = _arrays(segments)
     output = []

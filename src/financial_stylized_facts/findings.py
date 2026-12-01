@@ -2,6 +2,8 @@
 import numpy as np
 import pandas as pd
 
+from .diagnostics import effective_scales
+
 
 def number(value):
     return "不可计算" if value is None else f"{value:.4g}"
@@ -103,15 +105,15 @@ def summarize(group, config, sampled):
         text += f" 均值两侧超过 3 个标准差的变化分别有 {tail['left_count']} 条（左侧）、{tail['right_count']} 条（右侧）。"
     add(3, asym["status"], text, "左右尾围绕样本均值比较；不是上涨概率。首达时间另比较固定阈值和观察窗口，不把两种问题混同。", ["asymmetry"])
 
-    scales = group["aggregation"]["scales"]
-    first, last = scales[0], scales[-1]
-    text = (f"从 {lag_label(config, factor=first['factor'])} 拉长到 {lag_label(config, factor=last['factor'])}，"
-            f"超额峰度由 {number(first['excess_kurtosis'])} 变为 {number(last['excess_kurtosis'])}；"
-            f"有效收益数由 {first['n']} 降至 {last['n']}。")
-    if len(scales) == 1:
-        text = "本次只设置一个聚合尺度，无法比较拉长间隔后的变化。"
-    add(4, "computed" if len(scales) > 1 and last["excess_kurtosis"] is not None else "not_computable", text,
-        "固定比较配置中的首尾尺度，不选择最接近高斯的一点；样本减少及分组起点都可能影响结果。", ["aggregation.scales"])
+    scales = list(effective_scales(group["aggregation"]["scales"]))
+    if len(scales) >= 2:
+        first, last = scales[0], scales[-1]
+        text = (f"从 {lag_label(config, factor=first['factor'])} 到 {lag_label(config, factor=last['factor'])}，"
+                f"超额峰度由 {number(first['excess_kurtosis'])} 变为 {number(last['excess_kurtosis'])}。")
+    else:
+        text = "可评估的连续尺度少于两档。"
+    add(4, "computed" if len(scales) >= 2 else "not_computable", text,
+        "使用从最短尺度开始的连续有效范围。", ["aggregation.scales"])
 
     intermittent = group["intermittency"]
     if intermittent["exceedance_count"] is not None:

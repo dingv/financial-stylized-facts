@@ -4,7 +4,7 @@ from scipy.optimize import minimize_scalar
 from scipy.special import log_ndtr
 from scipy.stats import norm
 
-from .diagnostics import aggregate_returns
+from .diagnostics import aggregate_returns, effective_scales
 from .intermittency import seed_for
 
 
@@ -74,7 +74,7 @@ def compare_models(x, fit):
     return {"exponential": comparison(exponential), "lognormal": alternative}
 
 
-def tail_diagnostics_by_scale(sampled, config, key):
+def tail_diagnostics_by_scale(sampled, config, key, scale_rows, base_pairs):
     segments = [g.log_return.to_numpy()[1:] for _,g in sampled.groupby("session_id", sort=False)]
     raw = sampled.log_return.to_numpy()
     observed = sides(raw)
@@ -97,36 +97,91 @@ def tail_diagnostics_by_scale(sampled, config, key):
     note += f"（幂律与指数、对数正态；可计算 {available}/4 项）。"
 
     scales = {}
-    for factor in config.aggregation_factors:
+    paired_open = True
+    budget = config.bootstrap_max_work
+    for summary in effective_scales(scale_rows):
+        factor = summary["factor"]
         chunks, _ = aggregate_returns(segments, factor)
         runs = []
         for chunk in chunks:
-            valid = np.isfinite(chunk)
-            edges = np.flatnonzero(np.diff(np.r_[False,valid,False]))
-            runs.extend(chunk[start:end] for start,end in edges.reshape(-1,2))
-        x = np.concatenate(runs) if runs else np.empty(0)
-        block = max(1, round(len(x)**(1/3)))
-        row = {"point": sides(x), "block": block, "reps": config.bootstrap_reps,
-               "draws": {"loss": [], "gain": []}, "reason": None}
-        scales[factor] = row
-        if not len(x) or not config.bootstrap_reps:
-            row["reason"] = "无有效收益或已关闭重抽样"
+            edges = np.flatnonzero(np.diff(np.r_[False, np.isfinite(chunk), False]))
+            runs.extend(chunk[a:b] for a,b in edges.reshape(-1,2))
+
+        full, cost = scale_estimates(runs, config, key, factor, budget)
+        budget -= cost
+        full["paired"] = {}
+        scales[factor] = full
+        if not paired_open:
+            full["pair_reason"] = "前一尺度缺少有效配对"
             continue
-        if len(x)*config.bootstrap_reps > config.bootstrap_max_work:
-            row["reason"] = "超过重抽样工作量预算"
+        if factor == 1:
+            pairs = base_pairs
+            reason = "基础尺度没有可用 GARCH 残差"
+        else:
+            pairs, reason = fit_scale_segments(runs, config)
+        if sum(len(pair["raw"]) for pair in pairs) < 100:
+            paired_open = False
+            full["pair_reason"] = reason or "初始化后配对收益不足 100 条"
             continue
-        if not any(r["k"] is not None for r in row["point"].values()):
-            row["reason"] = "尾部样本不足"
-            continue
-        rng = np.random.default_rng(seed_for(config,key,f"tail-index-{factor}"))
-        plans = [(a, np.arange(min(len(a),block))) for a in runs]
-        for _ in range(config.bootstrap_reps):
-            blocks = []
-            for a, offsets in plans:
-                n = len(a)
-                starts = rng.integers(n, size=(n+len(offsets)-1)//len(offsets))
-                blocks.append(a[((starts[:,None]+offsets)%n).ravel()[:n]])
-            for side, fit in sides(np.concatenate(blocks)).items():
-                if fit["k"] is not None:
-                    row["draws"][side].append(fit["k"])
+        paired_budget = budget // 2
+        for field in ("raw", "standardized_residual"):
+            estimate, cost = scale_estimates([pair[field] for pair in pairs], config,
+                                             key+"-paired", factor, paired_budget)
+            budget -= cost
+            full["paired"][field] = estimate
     return {"daily_or_base": observed, "scales": scales, "comparison_note": note}
+
+
+def fit_scale_segments(runs, config):
+    from .conditional import fit_garch
+
+    pairs, attempts, consumed = [], 0, 0
+    reason = "连续段未达到 GARCH 最低样本数"
+    for run in runs:
+        if len(run) < config.garch_min_points:
+            continue
+        if attempts >= config.garch_max_segments or consumed + len(run) > config.garch_max_points:
+            reason = "超过 GARCH 拟合预算"
+            continue
+        attempts += 1
+        consumed += len(run)
+        try:
+            fit, arrays = fit_garch(run, config.garch_max_iter, config.garch_burn, 1, config.min_pairs)
+        except (ValueError, RuntimeError, FloatingPointError, np.linalg.LinAlgError) as exc:
+            reason = str(exc)
+            continue
+        if arrays is not None:
+            pairs.append(arrays)
+        else:
+            reason = fit["reason"]
+    return pairs, reason if not pairs else None
+
+
+def scale_estimates(runs, config, key, factor, budget):
+    """Share the segment-wise block draws between kurtosis and both tail fits."""
+    from scipy.stats import kurtosis
+    from .uncertainty import circular_indices
+
+    x = np.concatenate(runs)
+    block = max(1, round(len(x)**(1/3)))
+    row = {"point": sides(x), "n": len(x), "block": block, "reps": config.bootstrap_reps,
+           "excess_kurtosis": float(kurtosis(x, bias=False)) if np.ptp(x) else None,
+           "interval": [None, None], "valid_kurtosis_reps": 0,
+           "draws": {"loss": [], "gain": []}, "reason": None}
+    cost = len(x)*config.bootstrap_reps
+    if not cost or cost > budget:
+        row["reason"] = "关闭重抽样" if not cost else "超出路径重抽样预算"
+        return row, 0
+    rng = np.random.default_rng(seed_for(config,key,f"tail-index-{factor}"))
+    draws = []
+    for _ in range(config.bootstrap_reps):
+        sample = np.concatenate([a[circular_indices(len(a), min(len(a), block), rng)] for a in runs])
+        if np.ptp(sample):
+            draws.append(float(kurtosis(sample, bias=False)))
+        for side, fit in sides(sample).items():
+            if fit["k"] is not None:
+                row["draws"][side].append(fit["k"])
+    row["valid_kurtosis_reps"] = len(draws)
+    if len(draws) >= .9*config.bootstrap_reps:
+        row["interval"] = np.percentile(draws, [2.5,97.5]).tolist()
+    return row, cost
