@@ -222,7 +222,32 @@ def interval_rows(estimate, scores, pairs, *, family, proxy, lag, config, bounds
     return rows
 
 
-def dependence_uncertainty(sampled, config):
+def mean_acf_point(acf, proxy, config):
+    """Use every predeclared lag, including zero and negative estimates."""
+    k = min(config.inference_max_lag, config.max_lag)
+    values = acf["values"][1:k+1]
+    pairs = acf["pair_counts"][1:k+1]
+    complete = len(values) == k and all(v is not None for v in values)
+    return dict(proxy=proxy, k=k, estimate=float(np.mean(values)) if complete else None,
+                positive_fraction=sum(v > 0 for v in values)/k if complete else None,
+                minimum_pairs=min(pairs) if len(pairs)==k else 0, acf1=values[0] if values else None,
+                ci_method=config.correlation_method, confidence_level=config.confidence_level,
+                lower=None, upper=None, standard_error=None, status="not_computable",
+                reason="预设范围内有不可计算的 ACF" if not complete else "整体区间未计算")
+
+
+def joint_acf_interval(row, joint_scores, masks, config):
+    """The derivative of a fixed equal-weight mean is the mean of its derivatives."""
+    k = row["k"]
+    ci = primary_interval(row["estimate"], [score/k for score in joint_scores],
+                          row["minimum_pairs"], family="mean_acf", proxy=row["proxy"],
+                          lag=k, config=config, masks=masks)
+    for key in ("lower", "upper", "standard_error", "status", "reason", "required_pairs",
+                "bandwidth", "block_length", "bootstrap_samples", "seed"):
+        row[key] = ci.get(key)
+
+
+def dependence_uncertainty(sampled, config, acfs=None):
     """Bounded inference for ACF, signed leverage and coarse/fine differences."""
     result = {"status":"disabled","reason":"本次关闭时间依赖指标的近似区间",
               "method":"delta_bartlett_hac","confidence_level":config.confidence_level,"small_sample_correction":False,
@@ -237,7 +262,15 @@ def dependence_uncertainty(sampled, config):
         result["primary_method"] = f"{config.correlation_method}_wald_{config.lag_adjustment}"
     if config.correlation_method != "hac":
         result["method"] = "block_bootstrap_influence_wald"
+    if acfs is None:
+        from .statistics import three_acfs
+        acfs = three_acfs(sampled, config.max_lag, config.min_pairs)
+    means = {p: mean_acf_point(acfs[p], p, config) for p in ("absolute_return", "squared_return")}
+    result["mean_acf"] = means
     if config.dependence_inference == "off":
+        for row in means.values():
+            if row["estimate"] is not None:
+                row.update(status="disabled", reason=result["reason"])
         return result
     arrays = [g.log_return.to_numpy(float) for _,g in sampled.groupby("session_id",sort=False)]
     nslots = sum(map(len,arrays))
@@ -253,6 +286,9 @@ def dependence_uncertainty(sampled, config):
     result["estimated_work"] = int(np.ceil(work))
     if work>config.inference_max_work:
         result.update(status="resource_limit",reason="相关性区间工作量超过上限；未截短样本或删减配置")
+        for row in means.values():
+            if row["estimate"] is not None:
+                row.update(status="resource_limit", reason=result["reason"])
         return result
     # Rescaling once before powers avoids overflow without changing correlations.
     arrays = _scaled(arrays)
@@ -260,11 +296,17 @@ def dependence_uncertainty(sampled, config):
     rows, primary = [], []
     for proxy,transform in [("return",lambda x:x),("absolute_return",np.abs),("squared_return",np.square)]:
         series = [transform(a) for a in arrays]
+        mean = means.get(proxy)
+        joint = [np.zeros_like(a) for a in series] if mean and mean["estimate"] is not None else []
         for lag in range(1,limit+1):
             estimate,scores,pairs = acf_influence(series,lag)
+            for total, score in zip(joint, scores):
+                total += score
             if config.include_hac_sensitivity:
                 rows.extend(interval_rows(estimate,scores,pairs,family="acf",proxy=proxy,lag=lag,config=config))
             primary.append(primary_interval(estimate,scores,pairs,family="acf",proxy=proxy,lag=lag,config=config,masks=masks))
+        if joint:
+            joint_acf_interval(mean, joint, masks, config)
     for proxy,transform in [("absolute",np.abs),("squared",np.square)]:
         series = [transform(a) for a in arrays]
         for lag in list(range(-limit,0))+list(range(1,limit+1)):

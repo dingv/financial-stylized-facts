@@ -58,20 +58,18 @@ def test_missing_bandwidth_is_not_treated_as_non_rejection():
     assert not lag_evidence(g,c,'acf','return')['complete']
 
 
-def test_isolated_spike_does_not_become_sustained_volatility_clustering():
+@pytest.mark.parametrize("estimate,lower,upper,expected", [
+    (.08,.01,.15,"supported"), (.03,-.01,.07,"indicative"), (.03,None,None,"indicative"),
+    (-.01,-.04,.02,"not_detected"), (0.,None,None,"not_detected"), (None,None,None,"insufficient_data")])
+def test_primary_mean_acf_decides_even_when_squared_proxy_is_unavailable(estimate, lower, upper, expected):
     g,c = example()
-    for p in ['absolute_return','squared_return']:
-        hac(g,c,'acf',p)
-    for row in g['dependence_uncertainty']['rows']:
-        if row['lag'] == 2:
-            row['familywise_lower'] = .01
-    assert assess(g,c)['by_fact']['6']['conclusion'] == 'indicative'
-    for row in g['dependence_uncertainty']['rows']:
-        if row['lag'] == 3:
-            row['familywise_lower'] = .01
-    a = assess(g,c)['by_fact']['6']
-    assert a['conclusion'] == 'supported'
-    assert a['evidence']['common_positive_lags'] == [2,3]
+    row = dict(k=10, estimate=estimate, lower=lower, upper=upper,
+               status="computed" if lower is not None else "not_computable",
+               reason=None if lower is not None else "配对不足")
+    g["dependence_uncertainty"]["mean_acf"] = {"absolute_return":row,
+        "squared_return":dict(row, estimate=None,lower=None,upper=None,status="not_computable")}
+    a = assess(g,c)["by_fact"]["6"]
+    assert a["conclusion"] == expected and a["inference_status"] == row["status"]
 
 
 def test_kurtosis_alone_does_not_create_tail_support():
@@ -118,22 +116,6 @@ def test_aggregation_reports_sample_based_partial_scope():
     assert '全配置范围样本不足' in result['summary']
     g['aggregation']['scales'][1]['n'] = 20
     assert assess(g,c)['by_fact']['4']['conclusion'] == 'insufficient_data'
-
-
-def test_one_proxy_clustering_is_indicative_only_when_sustained():
-    g,c = example()
-    for proxy in ['absolute_return', 'squared_return']:
-        hac(g,c,'acf',proxy)
-    for row in g['dependence_uncertainty']['rows']:
-        if row['proxy'] == 'absolute_return' and row['lag'] == 2:
-            row['familywise_lower'] = .01
-    assert assess(g,c)['by_fact']['6']['conclusion'] == 'inconclusive'
-    for row in g['dependence_uncertainty']['rows']:
-        if row['proxy'] == 'absolute_return' and row['lag'] == 3:
-            row['familywise_lower'] = .01
-    result = assess(g,c)['by_fact']['6']
-    assert result['conclusion'] == 'indicative'
-    assert result['label'] == '有波动聚集迹象'
 
 
 def test_negative_leverage_and_timescale_direction_are_not_confused():

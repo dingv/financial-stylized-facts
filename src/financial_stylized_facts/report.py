@@ -178,6 +178,9 @@ def _plots(sampled, metrics, acfs, inference, config, directory, group_id):
         if np.isfinite(values).any():
             ax.plot(lags, values, "o-", color="#2563a6", markersize=3, linewidth=1)
             _inference_band(ax, inference, "acf", name, factor)
+            mean = inference.get("mean_acf", {}).get(name)
+            if mean and mean["estimate"] is not None:
+                ax.hlines(mean["estimate"], factor, mean["k"]*factor, colors="#c77d55", linestyles="--")
         else:
             ax.text(.5, .5, "Not computable", transform=ax.transAxes, ha="center", fontsize=9)
         ax.set(title=label, xlabel=xlabel)
@@ -693,7 +696,7 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
         diagnostics["asymmetry"]["scales"] = skewness_by_scale(
             sampled, diagnostics["aggregation"]["scales"], config, str(asset)+"\0"+str(path))
         diagnostics["uncertainty"] = uncertainty_diagnostics(sampled, config, seed_key=str(asset)+"\0"+str(path))
-        diagnostics["dependence_uncertainty"] = dependence_uncertainty(sampled, config)
+        diagnostics["dependence_uncertainty"] = dependence_uncertainty(sampled, config, acfs)
         _align_inference(diagnostics["dependence_uncertainty"], acfs, diagnostics)
         for estimate in acfs.values():
             estimate["uncertainty"] = {"reference": "group.dependence_uncertainty", "scope": "仅指定早期滞后；主要设置的置信区间，非长记忆检验"}
@@ -956,6 +959,9 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
     pd.DataFrame(timescale_rows, columns=["asset_id", "path_id", "coarse_factor", "lag", "separation_seconds", "observation_unit", "fine_leads_coarse", "coarse_leads_fine", "difference", "forward_pairs", "reverse_pairs"]).to_csv(output_dir/"timescale.csv", index=False)
     pd.DataFrame(conditional_rows, columns=["asset_id", "path_id", "segment", "session_id", "start", "end", "n", "status", "reason", "n_evaluated", "optimizer_status", "raw_excess_kurtosis", "residual_excess_kurtosis", "mu", "omega", "alpha", "beta", "persistence", "flags"]).to_csv(output_dir/"conditional.csv", index=False)
     pd.DataFrame(uncertainty_rows, columns=["asset_id", "path_id", "block_length", "metric", "estimate", "lower", "upper", "bootstrap_se", "confidence_level", "valid_reps", "seed", "status", "reason","ci_method","bootstrap_samples","n"]).to_csv(output_dir/"uncertainty.csv", index=False)
+    mean_rows = [{"asset_id": g["asset_id"], "path_id": g["path_id"], **row} for g in result["groups"]
+                 for row in g["dependence_uncertainty"]["mean_acf"].values()]
+    pd.DataFrame(mean_rows).to_csv(output_dir/"mean_acf.csv", index=False)
     pd.DataFrame(primary_dependence_rows).to_csv(output_dir/"primary_dependence_intervals.csv", index=False)
     pd.DataFrame(dependence_rows, columns=["asset_id", "path_id", "family", "proxy", "lag", "bandwidth", "lag_seconds", "bandwidth_seconds", "base_observations_per_slot", "observation_unit", "estimate", "pair_count", "standard_error", "lower", "upper", "familywise_lower", "familywise_upper", "status", "reason","ci_method","confidence_level"]).to_csv(output_dir/"dependence_intervals.csv", index=False)
     pd.DataFrame(first_passage_rows,columns=["asset_id","path_id","direction","configured_threshold","threshold_unit","log_threshold","all_starts","full_horizon_starts","configured_horizon","horizon","elapsed_seconds","observation_unit","full_hits","full_cdf","observed_hits","early_censored","all_start_lower_bound","all_start_upper_bound"]).to_csv(output_dir/"first_passage.csv",index=False)

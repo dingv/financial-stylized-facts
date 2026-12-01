@@ -5,7 +5,7 @@ Point estimates are unchanged; unavailable inference is recorded separately.
 from math import erfc, sqrt
 from dataclasses import replace
 from scipy.stats import norm
-from .inference import holm_family
+from .inference import holm_family, mean_acf_point
 
 
 from .aggregation_trend import slope_weights
@@ -281,25 +281,26 @@ def assess(group, config):
         add(5, 'insufficient_data', '间歇性检验不可用', '；'.join(reasons) or fi.get('reason') or '未运行极端事件置换检验。',
             [metric('完整 RMS 窗口',it['rms_valid_windows'])],level='unavailable',evidence=fi)
 
-    a, s = at_lag(acf["absolute_return"], 1), at_lag(acf["squared_return"], 1)
-    ea, es = [lag_evidence(group, config, "acf", p) for p in ("absolute_return", "squared_return")]
-    common = sorted(set(ea["positive_lags"]) & set(es["positive_lags"]))
-    sustained = any(x+1 in common for x in common)
-    if a is None or s is None:
-        unavailable(6, "绝对收益或平方收益的相关不可计算。")
+    means = group["dependence_uncertainty"].get("mean_acf")
+    if means is None:
+        means = {p: mean_acf_point(acf[p], p, config) for p in ("absolute_return", "squared_return")}
+    main = means["absolute_return"]
+    estimate = main["estimate"]
+    if estimate is None:
+        c, label, text, level = "insufficient_data", "无法评估波动聚集", main["reason"], "unavailable"
+    elif main["lower"] is not None and main["lower"] > 0:
+        c, label, text, level = "supported", "波动聚集有统计支持", "绝对收益的整体区间完全高于零。", "interval"
+    elif estimate > 0:
+        c, label, level = "indicative", "有波动聚集迹象", "descriptive"
+        text = "绝对收益平均自相关为正，整体区间包含零。" if main["lower"] is not None else (
+            "绝对收益平均自相关为正；整体区间不可用：" + main["reason"] + "。")
     else:
-        if sustained:
-            c, label, text, level = "supported", "短期波动聚集有支持", f"两种波动指标在 lag {', '.join(map(str, common))} 均有正相关区间支持，包含连续两个滞后。", "interval"
-        elif common:
-            c, label, text, level = "indicative", "局部正相关", f"两种指标仅在 lag {', '.join(map(str, common))} 共同获得正相关区间支持。", "interval"
-        elif any(any(lag+1 in evidence["positive_lags"] for lag in evidence["positive_lags"]) for evidence in (ea, es)):
-            sources = [name for name, evidence in (("绝对收益", ea), ("平方收益", es))
-                       if any(lag+1 in evidence["positive_lags"] for lag in evidence["positive_lags"])]
-            c, label, text, level = "indicative", "有波动聚集迹象", "、".join(sources)+"在连续滞后上检出正相关；两种指标尚未共同确认。", "interval"
-        else:
-            c, label, text, level = "inconclusive", "聚集证据不足", "在所检滞后内，两种波动指标尚未给出共同且持续的正相关区间证据。", "descriptive"
-        add(6, c, label, text, [metric("绝对收益 ACF(1)", a), metric("平方收益 ACF(1)", s)],
-            level=level, evidence={"absolute": ea, "squared": es, "common_positive_lags": common, "minimum_consecutive_lags": 2})
+        c, label, text = "not_detected", "未检出整体正相关", "绝对收益平均自相关非正。"
+        level = "interval" if main["lower"] is not None else "descriptive"
+    metrics = [dict(metric(label_text, means[p]["estimate"]), lower=means[p]["lower"], upper=means[p]["upper"])
+               for p,label_text in (("absolute_return","绝对收益 Mean ACF"), ("squared_return","平方收益 Mean ACF"))]
+    add(6, c, label, text, metrics, level=level, evidence=means)
+    rows["6"].update(rule_id="sf6.mean-acf.v1", inference_status=main["status"], inference_reason=main["reason"])
 
     ct = group["conditional_tails"]
     fitted = [x for x in ct["segments"] if x["status"] == "computed"]
@@ -439,7 +440,7 @@ def assess(group, config):
         rows[key]['computation_status']=status
     # Put the actual supporting lags beside the verdict, rather than letting a
     # lag-1 display value appear to be the evidence for a multi-lag conclusion.
-    for i, supporting in [(1, selected), (6, common), (9, negative), (11, sorted(neg + pos) if row.get("difference") is not None else [])]:
+    for i, supporting in [(1, selected), (9, negative), (11, sorted(neg + pos) if row.get("difference") is not None else [])]:
         rows[str(i)]["scope_note"] = "区间支持的 lag：" + ", ".join(map(str, supporting)) if supporting else ""
     for i,e in [('1',lag_evidence(group,config,'acf','return')),
                 ('3',rows['3'].get('evidence',{})), ('9',rows['9'].get('evidence',{}).get('absolute',{})),
