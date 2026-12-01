@@ -104,7 +104,7 @@ def primary_lag_evidence(group, config, family, proxy):
             'method':inference.get('primary_method', 'primary_size_based_hac_holm'), 'family_scope':f'{family}/{proxy}/positive_lags'}
 
 
-def primary_skew_evidence(group, config):
+def quantile_skew_evidence(group, config):
     primary = (group["uncertainty"].get("block_lengths") or config.bootstrap_block_lengths)[0]
     e = block_evidence(group, replace(config,bootstrap_block_lengths=(primary,)), 'quantile_skewness')
     e.update(primary_block_length=primary, sensitivity=block_evidence(group,config,'quantile_skewness'),
@@ -130,29 +130,17 @@ def _directional_result(row, evidence, direction, alignment, basis):
 
 def add_directional_assessments(rows, config):
     """Interpret the existing estimates and intervals; never infer absence from p>.05."""
-    for i in ("3", "11"):
-        row = rows[i]
-        if row["evidence_level"] == "unavailable" or row.get("inference_status")=="unavailable":
-            _directional_result(row, "unavailable", "undetermined", "not_evaluated",
-                                "quartile_skewness_proxy" if i == "3" else "coarse_fine_correlation_difference")
-            continue
-        e = row["evidence"]
-        if i == "3":
-            skew = row["metrics"][0]["value"]
-            direction = "left_skew" if skew < 0 else "right_skew" if skew > 0 else "zero_skew"
-            supported = e["positive"] or e["negative"]
-            all_zero = e["complete"] and all(r["lower"] <= 0 <= r["upper"] for r in e["intervals"])
-            state = "supported" if supported else "not_detected" if all_zero else "inconclusive"
-            alignment = "consistent" if e["negative"] else "opposite" if e["positive"] else "inconclusive"
-            _directional_result(row, state, direction, alignment, "quartile_skewness_proxy")
-            row["notes"].append("主要检验使用分位数偏度；左右远尾和首达时间另行展示。")
-        else:
-            neg, pos = e["negative_lags"], e["positive_lags"]
-            direction = "mixed" if neg and pos else "coarse_leads_fine" if neg else "fine_leads_coarse" if pos else "undetermined"
-            state = "supported" if neg or pos else "not_detected" if e["complete"] and (config.ci_method != "auto" or not e["sensitive_lags"]) else "inconclusive"
-            alignment = "mixed" if neg and pos else "consistent" if neg else "opposite" if pos else "inconclusive"
-            _directional_result(row, state, direction, alignment, "coarse_fine_correlation_difference")
-            row["notes"].append("经典方向为粗波动在前的相关更强；方向结论仅覆盖取得区间支持的滞后，不代表因果。")
+    row = rows["11"]
+    if row["evidence_level"] == "unavailable" or row.get("inference_status") == "unavailable":
+        _directional_result(row, "unavailable", "undetermined", "not_evaluated", "coarse_fine_correlation_difference")
+        return
+    e = row["evidence"]
+    neg, pos = e["negative_lags"], e["positive_lags"]
+    direction = "mixed" if neg and pos else "coarse_leads_fine" if neg else "fine_leads_coarse" if pos else "undetermined"
+    state = "supported" if neg or pos else "not_detected" if e["complete"] and (config.ci_method != "auto" or not e["sensitive_lags"]) else "inconclusive"
+    alignment = "mixed" if neg and pos else "consistent" if neg else "opposite" if pos else "inconclusive"
+    _directional_result(row, state, direction, alignment, "coarse_fine_correlation_difference")
+    row["notes"].append("经典方向为粗波动在前的相关更强；方向结论仅覆盖取得区间支持的滞后，不代表因果。")
 
 
 def assess(group, config):
@@ -213,16 +201,35 @@ def assess(group, config):
             level="interval" if supported else "descriptive", evidence={"kurtosis": bk, "tail": bt}, notes=notes)
 
     asym = group["asymmetry"]
-    skew = asym["quantile_skewness"]
-    if skew is None:
-        unavailable(3, asym["reason"] or "四分位距为零，分位数偏度不可计算。")
+    scales = asym.get("scales", [])
+    valid = [s for s in scales if s["status"] == "computed"]
+    neg = [s["factor"] for s in valid if s["upper"] < 0]
+    pos = [s["factor"] for s in valid if s["lower"] > 0]
+    if neg and pos:
+        label, direction, alignment, conclusion = "偏度方向随尺度变化", "mixed", "mixed", "mixed"
+    elif neg:
+        label, direction, alignment, conclusion = "普通偏度有左偏证据", "left_skew", "consistent", "supported"
+    elif pos:
+        label, direction, alignment, conclusion = "普通偏度有右偏证据", "right_skew", "opposite", "opposite_direction"
     else:
-        e = primary_skew_evidence(group, config)
-        supported = e["positive"] or e["negative"]
-        direction = "右偏" if skew > 0 else "左偏" if skew < 0 else "对称"
-        text = f"收益分布的四分位形状{direction}；" + (f"主要块长 {e['primary_block_length']} 的 {config.confidence_level:.0%} 区间不含零。" if supported else "主要偏度区间包含零。" if e["complete"] else "主要偏度区间不可计算。")
-        add(3, "supported" if supported else "not_detected" if e["complete"] else "insufficient_data", f"{direction}有区间支持" if supported else "未检出偏度不对称" if e["complete"] else "偏度区间样本不足",
-            text, [metric("分位数偏度", skew), metric("普通偏度", asym["skewness"])], level="interval" if supported else "descriptive", evidence=e)
+        label, direction = "偏度方向证据不足", "undetermined"
+        alignment = "inconclusive" if valid else "not_evaluated"
+        conclusion = "not_detected" if valid else "descriptive" if asym["skewness"] is not None else "insufficient_data"
+    details = [f"{name}的尺度为 {', '.join(map(str, factors))} 倍" for name,factors in
+               (("区间支持左偏", neg), ("区间支持右偏", pos)) if factors]
+    text = "；".join(details) + "。" if details else (
+        "可计算的逐尺度区间均包含零。" if valid else "缺少有效的普通偏度区间，仅保留可计算的点估计。")
+    evidence = {"negative_scales": neg, "positive_scales": pos, "interval_scales": [s["factor"] for s in valid],
+                "quantile": quantile_skew_evidence(group, config),
+                "inference_status": "unavailable" if not valid else "computed" if len(valid)==len(scales) else "partial"}
+    add(3, conclusion, label, text, [metric("普通偏度", asym["skewness"]), metric("分位数偏度", asym["quantile_skewness"])],
+        level="interval" if valid else "descriptive", evidence=evidence)
+    row3 = rows["3"]
+    row3["rule_id"] = "sf3.multiscale-skew.v1"
+    _directional_result(row3, "supported" if neg or pos else "not_detected" if valid else "unavailable",
+                        direction, alignment, "multiscale_ordinary_skewness")
+    if alignment == "mixed":
+        row3["classical_alignment_label"] = "经典方向随尺度变化"
 
     configured_scales = group["aggregation"]["scales"]
     scales = list(effective_scales(configured_scales))

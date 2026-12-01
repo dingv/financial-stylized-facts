@@ -18,21 +18,26 @@ from financial_stylized_facts.assessment import assess
     (1, "opposite", "opposite_direction", "right_skew")])
 def test_skew_evidence_and_classical_direction_are_separate(sign, alignment, conclusion, direction):
     g,c = example()
-    g['asymmetry']['quantile_skewness'] = sign
-    boot(g,c,{'quantile_skewness':(-2,-.1) if sign < 0 else (.1,2)})
+    lo, hi = (-2,-.1) if sign < 0 else (.1,2)
+    g['asymmetry']['scales'] = [dict(factor=2,status="computed",lower=lo,upper=hi)]
     a = assess(g,c)['by_fact']['3']
     assert a['asymmetry_evidence'] == 'supported'
     assert a['direction'] == direction and a['classical_alignment'] == alignment
-    assert a['conclusion'] == conclusion and a['directional_basis'] == 'quartile_skewness_proxy'
+    assert a['conclusion'] == conclusion and a['directional_basis'] == 'multiscale_ordinary_skewness'
 
 
-def test_skew_point_direction_does_not_create_classical_support():
-    g,c = example(); g['asymmetry']['quantile_skewness'] = -1
-    boot(g,c,{'quantile_skewness':(-2,1)})
+def test_mixed_scale_intervals_and_descriptive_skew():
+    g,c = example()
+    boot(g,c,{'quantile_skewness':(-2,-.2)})
+    scales = [dict(factor=1,status="computed",lower=-2,upper=1)]
+    g['asymmetry']['scales'] = scales
     a = assess(g,c)['by_fact']['3']
-    assert a['direction'] == 'left_skew' and a['asymmetry_evidence'] == 'not_detected'
-    assert a['classical_alignment'] == 'inconclusive'
-    g['uncertainty']['blocks'].pop(0)
+    assert a['direction'] == 'undetermined' and a['asymmetry_evidence'] == 'not_detected'
+    scales[0]['upper'] = -.1
+    scales.append(dict(factor=2,status="computed",lower=.2,upper=2))
+    a = assess(g,c)['by_fact']['3']
+    assert a['direction'] == a['classical_alignment'] == 'mixed'
+    scales.clear()
     assert assess(g,c)['by_fact']['3']['asymmetry_evidence'] == 'unavailable'
 
 

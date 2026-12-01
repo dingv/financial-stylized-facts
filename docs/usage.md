@@ -94,7 +94,7 @@ for group in result["groups"]:
 
 相关参数：`--intermittency-windows 10 30 60`、`--intermittency-quantile .99`、`--permutation-reps 999`、`--conditional-bootstrap-reps 199`。次数设为 0 可关闭相应随机参照。资源上限为 `--permutation-max-work 20000000`、`--conditional-bootstrap-max-work 2000000`，按每条路径分别计；完整原因保存在 JSON。
 
-主要相关检验明细见 `primary_dependence_intervals.csv`，包含实际带宽、配对数、样本门槛和 Holm 校正 p。第 3 项主要指标为分位数偏度，普通偏度保留；`inference_status` 区分已计算、部分计算和不可用，稳定性单独记录。方法及开源实现对照见[评估方法](assessment-methods.md)。
+主要相关检验明细见 `primary_dependence_intervals.csv`，包含实际带宽、配对数、样本门槛和 Holm 校正 p。第 3 项多尺度普通偏度见 `skewness_scales.csv` 和 `asymmetry.scales`，基础尺度的分位数偏度区间保留在边际区间输出中；`inference_status` 区分已计算、部分计算和不可用，稳定性单独记录。方法及开源实现对照见[评估方法](assessment-methods.md)。
 
 ## 选择置信区间
 

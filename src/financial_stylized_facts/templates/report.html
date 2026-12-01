@@ -48,7 +48,9 @@ table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;p
 {% for side, label in [('loss','下跌'),('gain','上涨')] %}{% set t = base[side] %}<tr><td>{{ label }}</td>{% if t.k is not none %}<td>{{ '≤ −' if side == 'loss' else '≥ +' }}{{ (100*t.xmin)|number }}%</td><td>{{ t.n }}</td><td>{{ "%.2f"|format(t.k) }}</td><td>{{ t.ks|number }}</td>{% else %}<td colspan="4">{{ t.reason }}</td>{% endif %}</tr>{% endfor %}</table></div>
 {% if base.loss.k is not none or base.gain.k is not none %}<img src="{{ g.images.pareto }}" alt="左右尾的经验超越概率和幂律拟合"><p class="caption">各侧以进入尾部的观测为分母。蓝线为实际比例，虚线为幂律拟合。 <a href="https://doi.org/10.1080/14697688.2025.2530637">Ratliff-Crain 等，§3.2.2</a></p>
 <p class="caption">{{ g.pareto.comparison_note }}</p>{% endif %}
-{% elif n == '3' %}<img src="{{ g.images.asymmetry }}" alt="{{ g.asset_id }} {{ g.path_id }} 左右尾概率">
+{% elif n == '3' %}{% if g.images.skewness_scales is defined %}<img src="{{ g.images.skewness_scales }}" alt="不同聚合尺度的普通偏度及逐点区间"><p class="caption">虚线为零，阴影为可计算的 {{ "%.0f"|format(config.confidence_level*100) }}% 逐尺度区块区间。强厚尾或样本较少时，少数极端收益可能主导普通偏度。</p>{% endif %}
+{% set q = a.evidence.quantile %}{% if q.complete %}<p class="caption">基础尺度分位数偏度的稳健性对照区间为 [{{ q.intervals[0].lower|number }}, {{ q.intervals[0].upper|number }}]。</p>{% endif %}
+<img src="{{ g.images.asymmetry }}" alt="{{ g.asset_id }} {{ g.path_id }} 左右尾概率">
 <h3>达到相同涨跌幅，需要多久？</h3>
 {% set fp = g.first_passage %}{% if fp.status == 'computed' %}{% set t = fp.thresholds[0] %}<p>在 {{ g.passage_window }} 内，首个阈值 ±{{ t.configured_threshold|number }} {{ 'σ' if fp.threshold_unit == 'sigma' else '对数收益' }} 的上涨达到比例为 {{ (t.up.full_hit_probability*100)|number }}%，下跌为 {{ (t.down.full_hit_probability*100)|number }}%。</p>{% else %}<p class="caption">{{ fp.reason }}</p>{% endif %}
 <img src="{{ g.images.first_passage }}" alt="{{ g.asset_id }} {{ g.path_id }} 对称阈值首达时间"><p class="caption">两侧使用相同完整窗口起点；曲线为累计达到比例。</p>

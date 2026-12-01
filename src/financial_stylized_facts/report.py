@@ -26,6 +26,7 @@ from .diagnostics import analyze_diagnostics
 from .dependence import dependence_diagnostics
 from .activity import activity_diagnostics
 from .conditional import conditional_diagnostics
+from .skewness import skewness_by_scale
 from .uncertainty import uncertainty_diagnostics
 from .inference import dependence_uncertainty
 from .first_passage import first_passage_diagnostics
@@ -508,6 +509,22 @@ def _diagnostic_plots(sampled, diagnostics, rms, config, directory, group_id):
     paths["asymmetry"] = f"figures/{group_id}-asymmetry.png"
     embedded["asymmetry"] = _save(fig, directory/paths["asymmetry"])
 
+    rows = [r for r in diagnostics["asymmetry"]["scales"] if r["estimate"] is not None]
+    if rows:
+        fig = _figure(height=3.5)
+        ax = fig.subplots()
+        x = [r["factor"] for r in rows]
+        ax.plot(x, [r["estimate"] for r in rows], "o-", color="#397ba3", ms=4)
+        bounds = np.asarray([(r["lower"], r["upper"]) for r in rows], dtype=float)
+        ax.fill_between(x, bounds[:,0], bounds[:,1], color="#397ba3", alpha=.18)
+        ax.vlines(x, bounds[:,0], bounds[:,1], color="#397ba3", alpha=.45)
+        ax.axhline(0, color="#555555", ls="--", lw=.8)
+        ax.set(xscale="log", xlabel="Base intervals", ylabel="Skewness")
+        ax.set_xticks(x, [str(k) for k in x])
+        _style(ax)
+        paths["skewness_scales"] = f"figures/{group_id}-skewness-scales.png"
+        embedded["skewness_scales"] = _save(fig, directory/paths["skewness_scales"])
+
     fig = _figure(height=3.5)
     scales = diagnostics["pareto"]["scales"]
     ax = fig.subplots()
@@ -668,6 +685,8 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
             segments[arrays["segment"]]["pareto"] = {
                 field: sides(arrays[field]) for field in ("raw", "standardized_residual")}
         diagnostics["conditional_tails"] = conditional
+        diagnostics["asymmetry"]["scales"] = skewness_by_scale(
+            sampled, diagnostics["aggregation"]["scales"], config, str(asset)+"\0"+str(path))
         diagnostics["uncertainty"] = uncertainty_diagnostics(sampled, config, seed_key=str(asset)+"\0"+str(path))
         diagnostics["dependence_uncertainty"] = dependence_uncertainty(sampled, config)
         _align_inference(diagnostics["dependence_uncertainty"], acfs, diagnostics)
@@ -677,7 +696,7 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
             estimate["uncertainty"] = {"reference": "group.dependence_uncertainty", "family":"leverage", "proxy":proxy, "scope":"仅指定非零滞后"}
         diagnostics["timescale_asymmetry"]["uncertainty"] = {"reference":"group.dependence_uncertainty", "family":"timescale", "scope":"仅指定早期滞后的方向差值，含两向协方差"}
         metrics["uncertainty"] = {"status": diagnostics["uncertainty"]["status"], "reference": "group.uncertainty", "reason": diagnostics["uncertainty"]["reason"]}
-        diagnostics["asymmetry"]["uncertainty"] = {**metrics["uncertainty"], "metrics": ["skewness", "quantile_skewness"], "scope": "分位数偏度主检验、普通偏度对照"}
+        diagnostics["asymmetry"]["uncertainty"] = {**metrics["uncertainty"], "metrics": ["skewness", "quantile_skewness"], "scope": "基础尺度边际统计；多尺度普通偏度区间见 asymmetry.scales"}
         diagnostics["volume_volatility"]["uncertainty"] = {**metrics["uncertainty"], "metrics": ["volume_abs_pearson", "volume_abs_spearman", "volume_squared_pearson"], "scope": "仅已声明的量与收益联合重采样，不覆盖季节性调整"} if config.volume_kind == "interval" else {"status": "not_applicable", "reason": "未提供成交量"}
         groups.append((str(asset), str(path), sampled, quality, metrics, acfs, diagnostics, rms, residual_arrays))
     output_dir.mkdir(parents=True, exist_ok=False)
@@ -702,6 +721,7 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
     views, summary_rows, acf_rows, scale_rows = [], [], [], []
     scale_ci_rows = []
     leverage_rows, persistence_rows = [], []
+    skewness_rows = []
     volume_rows, timescale_rows = [], []
     volume_lag_rows, volume_lag_interval_rows = [], []
     conditional_rows = []
@@ -882,6 +902,8 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
                     scale_ci_rows.append({**common,"metric":metric_name,"estimate":point,"lower":interval[0],
                                           "upper":interval[1],"valid_reps":valid,"status":status,
                                           "reason":None if status=="computed" else reason or "有效重采样次数不足"})
+        skewness_rows.extend({"asset_id": asset, "path_id": path, **row}
+                             for row in diagnostics["asymmetry"]["scales"])
         for row in diagnostics["aggregation"]["scales"]:
             scale_rows.append({"asset_id": asset, "path_id": path, **row,
                                "interval_seconds": pd.Timedelta(config.frequency).total_seconds()*row["factor"] if config.sampling == "grid" else None,
@@ -917,6 +939,7 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
     pd.DataFrame(scale_ci_rows, columns=["asset_id","path_id","factor","sample","metric","estimate",
         "lower","upper","valid_reps","status","reason","ci_method","confidence_level","block_length",
         "bootstrap_samples","seed_entropy","n"]).to_csv(output_dir/"scale_intervals.csv", index=False)
+    pd.DataFrame(skewness_rows).to_csv(output_dir / "skewness_scales.csv", index=False)
     pd.DataFrame(scale_rows).to_csv(output_dir / "scales.csv", index=False)
     pd.DataFrame(volume_rows, columns=["asset_id", "path_id", "proxy", "unit", "pearson", "spearman", "pair_count", "status", "rank_status"]).to_csv(output_dir/"volume.csv", index=False)
     pd.DataFrame(volume_lag_rows, columns=["asset_id", "path_id", "proxy", "unit", "lag", "lag_seconds", "observation_unit", "correlation", "pair_count", "status", "reason"]).to_csv(output_dir/"volume_lag.csv", index=False)

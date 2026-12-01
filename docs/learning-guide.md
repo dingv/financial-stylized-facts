@@ -69,13 +69,13 @@ ACF(k) = Σ[t=k+1..n] (r[t]−平均收益)(r[t−k]−平均收益)
 
 这里包含两种不同问题：
 
-**分布是否左右不对称？** 自动评估使用分位数偏度：比较中位数两侧的四分位距离，负值表示左侧较宽，正值表示右侧较宽。普通偏度对极端值更敏感，继续作为描述指标展示。左右尾图围绕样本均值比较同一标准差阈值；中部对称和远尾对称是两个问题。
+先读普通偏度曲线：每一点对应一个持有期，负值表示左偏，正值表示右偏。阴影是该尺度自己的区间，跨零时只有描述性方向。普通偏度会放大极端收益；分位数偏度衡量中位数两侧的四分位距离，给出较稳健的对照。
 
 **达到同样大小的涨幅、跌幅，需要多久？** 首达时间图从各个起点分别等待价格达到 `+a`、`−a` 对数收益。某条曲线上升更早，表示更多起点较早达到该方向阈值。两侧使用同一组完整后续窗口；未命中的起点仍在分母里。一个起点可以先后到达两侧，所以两边比例不必加起来等于 100%。
 
-首达时间结果也会受到漂移、阈值和观察窗口影响。总览的区间结论针对分位数偏度；首达时间在正文单独描述，没有把两者合成一个显著性检验。
+首达时间受漂移、阈值和观察窗口影响，与左右尾概率一起补充说明价格路径的形状。
 
-自动结果将“不对称证据”与“经典方向”分开：左偏有区间支持时，记为 `classical_alignment=consistent`；右偏有区间支持时，记为 `opposite`，`conclusion=opposite_direction`。主要区间跨零时记为 `inconclusive`，即使偏度点估计有正负号，也不升级结论。这是分位数偏度代理的方向对照，不能替代回撤或首达时间的检验。
+有区间完全低于零的尺度，且没有区间完全高于零时，记录左偏证据，与经典方向一致；反向记录右偏证据。两类区间都有则记录方向混合。区间覆盖零或无法计算时，分别记录未检出或区间不可用。外汇报价方向反转也会翻转收益偏度，右偏或未检出均不等于模拟失败。
 
 ## 4. 聚合高斯化
 
@@ -179,7 +179,7 @@ D(k) = corr(F[t], C[t+k]) − corr(C[t], F[t+k])
 
 **时间相关指标**以样本量确定主要 HAC 带宽，按每个预设代理／方向的 lag 家族做 Holm 校正。其他带宽用于稳定性对照，不要求每个辅助方案都显著。杠杆效应主要看未来绝对收益，平方收益另列对照。
 
-**涨跌不对称**主要看分位数偏度（四分位形状），用固定主要块长的区间判断方向；普通偏度、左右尾图与首达时间继续展示。分位数偏度接近零时，仍可存在远尾差异。
+**涨跌不对称**按持有期读取普通偏度区间；所列方向只覆盖取得区间支持的尺度，不能解读为跨尺度联合检验。
 
 **缓慢衰减**以预设范围的衰减形态和远端区间为主。
 
@@ -196,7 +196,7 @@ for group in result["groups"]:
 
 `assessment.csv` 与 HTML 使用同一份结果。`conclusion` 表示具体结论，`evidence_level` 表示区间、模拟检验、模型比较、描述或不可评估，`computation_status` 表示底层计算状态，`inference_status` 单独记录主要推断是否完成，`rule_id` 标识规则版本。不要把所有 `supported` 加起来当作市场总分；例如第 1 项“检出相关”恰好指出与低线性相关事实的差异。
 
-第 3、11 项另提供 `asymmetry_evidence`（`supported/not_detected/inconclusive/unavailable`）、`direction`、`classical_alignment`（`consistent/opposite/mixed/inconclusive/not_evaluated`）及 `directional_basis`。`not_detected` 指区间未检出，不等于证明对称。第 3 项的 `direction` 指分位数偏度方向，证据强弱必须同时读取；第 11 项的方向基于取得支持的滞后。规则版本为 5，JSON 格式版本为 0.16。
+第 3、11 项另提供 `asymmetry_evidence`（`supported/not_detected/inconclusive/unavailable`）、`direction`、`classical_alignment`（`consistent/opposite/mixed/inconclusive/not_evaluated`）及 `directional_basis`。`not_detected` 指区间未检出，不等于证明对称。第 3 项的 `direction` 指逐尺度普通偏度区间支持的方向，证据强弱必须同时读取；第 11 项的方向基于取得支持的滞后。各项规则标识见 `rule_id`。
 
 各项原始统计、区间、样本量和原因保存在 `results.json` 与对应 CSV；旧版 `findings` 和 `observations.csv` 仍保留，便于已有代码继续使用。新增三项证据的明细分别见 `intermittency.csv`、`conditional_inference.csv`、`decay_models.csv`。
 

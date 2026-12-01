@@ -9,7 +9,7 @@ from statsmodels.stats.sandwich_covariance import S_hac_simple
 from financial_stylized_facts.data import AnalysisConfig
 from financial_stylized_facts.inference import (automatic_bandwidth,primary_interval,holm_family,
     dependence_uncertainty,pearson_influence)
-from financial_stylized_facts.assessment import lag_evidence,primary_skew_evidence,assess
+from financial_stylized_facts.assessment import lag_evidence,quantile_skew_evidence,assess
 from tests.test_assessment import example,boot
 
 
@@ -65,13 +65,13 @@ def test_unavailable_inference_is_not_a_negative_test():
     assert not e['positive_lags'] and not e['negative_lags']
 
 
-def test_skew_primary_is_predeclared_and_not_best_available():
+def test_quantile_comparison_block_is_predeclared_and_not_best_available():
     g,c=example();boot(g,c,{'quantile_skewness':(-2,-.1)})
     g['uncertainty']['blocks'][-1]['intervals'][0].update(lower=-2,upper=2)
-    e=primary_skew_evidence(g,c)
+    e=quantile_skew_evidence(g,c)
     assert e['negative'] and not e['sensitivity']['negative']
     g['uncertainty']['blocks'].pop(0)
-    assert not primary_skew_evidence(g,c)['complete']
+    assert not quantile_skew_evidence(g,c)['complete']
 
 
 def test_sign_reversal_reverses_leverage_but_not_significance():
