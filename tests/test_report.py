@@ -30,8 +30,6 @@ def test_end_to_end_reports_are_separate_and_safe(tmp_path):
     assert [g["distribution"]["n"] for g in result["groups"]] == [80, 80]
     assert result["groups"][0]["distribution"]["status"] == "zero_variance"
     text = (out / "index.html").read_text()
-    assert 'conclusion-indicative' in text
-    assert '.badge.conclusion-indicative{background:#eaf5df' in text
     assert '<script>alert("x")</script>' not in text
     assert "&lt;script&gt;" in text
     assert text.count("data:image/png;base64,") == 26
@@ -43,9 +41,14 @@ def test_end_to_end_reports_are_separate_and_safe(tmp_path):
     assert len(pd.read_csv(out / "summary.csv")) == 2
     assessments = pd.read_csv(out / "assessment.csv", keep_default_na=False)
     assert len(assessments) == 22
-    for g in result["groups"]:
+    for index, g in enumerate(result["groups"]):
         assert len(g["assessment"]["by_fact"]) == 11
         for a in g["assessment"]["by_fact"].values():
+            badge = f'<span class="badge conclusion-{a["conclusion"]}">{a["label"]}</span>'
+            anchor = f'g{index:04d}-fact-{a["fact_id"]}'
+            overview = text.split(f'href="#{anchor}"', 1)[1].split("</tr>", 1)[0]
+            detail = text.split(f'id="{anchor}"', 1)[1].split("</section>", 1)[0]
+            assert badge in overview and badge in detail
             row = assessments[(assessments.path_id == g["path_id"]) & (assessments.fact_id == a["fact_id"])].iloc[0]
             assert row.conclusion == a["conclusion"]
             assert json.loads(row.metrics) == a["metrics"]
@@ -226,3 +229,22 @@ def test_inference_cannot_draw_a_band_for_an_unavailable_reported_point():
     inference["rows"][0]["estimate"] = .1
     with pytest.raises(ValueError,match="点估计不一致"):
         _align_inference(inference,{"return":{"lags":[1],"values":[.2]}},{})
+
+def test_report_badge_palette_tracks_conclusions():
+    import re
+    from financial_stylized_facts import report
+
+    template = (Path(report.__file__).parent / "templates" / "report.html").read_text()
+    palette = {
+        "#e4f2ed": ["supported"],
+        "#eaf5df": ["indicative"],
+        "#e5e7eb": ["descriptive", "inconclusive", "not_detected"],
+        "#ffead3": ["mixed", "opposite_direction", "correlation_detected"],
+        "#f2f3f4": ["insufficient_data", "disabled", "not_applicable"],
+    }
+    rules = re.findall(r"([^{}]+)\{background:(#[0-9a-f]{6});color:", template)
+    colors = {s.strip(): color for selectors, color in rules for s in selectors.split(",")}
+    for color, conclusions in palette.items():
+        for conclusion in conclusions:
+            assert colors[".badge.conclusion-" + conclusion] == color
+    assert 'badge {{ a.evidence_level }}' not in template

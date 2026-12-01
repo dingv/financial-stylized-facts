@@ -1,4 +1,7 @@
 {% macro cell(t) %}{% if t.k is not none %}{{ "%.2f"|format(t.k) }}（{{ t.n }}）{% else %}{{ t.reason }}{% endif %}{% endmacro %}
+{% macro status_badge(a) -%}
+<span class="badge conclusion-{{ a.conclusion }}">{{ a.label }}</span>
+{%- endmacro %}
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ result.title }}</title>
@@ -11,12 +14,16 @@ p{margin:8px 0 12px}a{color:var(--blue);text-underline-offset:3px}.muted,small{c
 select{font:inherit;padding:8px 12px;border:1px solid #b7c6d5;border-radius:7px;background:white;max-width:100%}
 .card{margin:20px 0;padding:25px 28px;background:white;border:1px solid var(--line);border-radius:12px;scroll-margin-top:20px}img{display:block;width:100%;height:auto;margin-top:16px}
 .metrics{display:flex;flex-wrap:wrap;gap:14px;margin:16px 0}.metric{flex:1;min-width:160px;padding:12px 16px;background:#f1f5f9;border-radius:8px}.value{font-size:23px;font-weight:650;overflow-wrap:anywhere}
-.finding{font-size:16px;line-height:1.85}.badge{display:inline-block;padding:3px 9px;border-radius:5px;background:#edf2f7;font-size:12px;color:#455970;white-space:nowrap}.badge.test,.badge.interval{background:#e4f2ed;color:#25674f}.badge.model{background:#e8edf9;color:#465f8d}.badge.unavailable{background:#f1f1f1;color:#707070}
+.finding{font-size:16px;line-height:1.85}.badge{display:inline-block;padding:3px 9px;border-radius:5px;background:#edf2f7;font-size:12px;color:#455970;white-space:nowrap}
 .notice{border-left:3px solid #c79d50;padding:7px 12px;background:#fff9ed;margin:10px 0;font-size:14px}.path[hidden]{display:none}.table-wrap{overflow:auto}
 table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:12px;color:var(--muted);font-weight:600}td:first-child{min-width:150px}td:nth-child(2){min-width:160px}.key{color:var(--muted);font-size:13px}.caption{font-size:13px;color:var(--muted)}footer{margin-top:32px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 @media(max-width:650px){main{padding:0 12px;margin:16px auto}.card{padding:18px 14px}h1{font-size:25px}.metric{min-width:130px}table{font-size:13px}}
 @media print{body{background:white}.path[hidden]{display:block}.toolbar{display:none}.card{break-inside:avoid}main{max-width:none}}
+.badge.conclusion-supported{background:#e4f2ed;color:#25674f}
 .badge.conclusion-indicative{background:#eaf5df;color:#3d6629}
+.badge.conclusion-descriptive,.badge.conclusion-inconclusive,.badge.conclusion-not_detected{background:#e5e7eb;color:#49515c}
+.badge.conclusion-mixed,.badge.conclusion-opposite_direction,.badge.conclusion-correlation_detected{background:#ffead3;color:#844915}
+.badge.conclusion-insufficient_data,.badge.conclusion-disabled,.badge.conclusion-not_applicable{background:#f2f3f4;color:#60666c}
 </style></head><body><main>
 <header><div class="eyebrow">FINANCIAL STYLIZED FACTS</div><h1>{{ result.title }}</h1>
 <p class="muted">逐项结论 · 关键统计量 · 图形证据</p>
@@ -28,12 +35,12 @@ table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;p
 <h2>{{ g.asset_id }} · {{ g.path_id }}</h2><p class="muted">{{ g.range_label }}</p>
 <div class="metrics"><div class="metric"><small>有效收益数</small><div class="value">{{ g.distribution.n }}</div></div><div class="metric"><small>收益标准差</small><div class="value">{{ g.distribution.std|number }}</div></div><div class="metric"><small>超额峰度</small><div class="value">{{ g.distribution.excess_kurtosis|number }}</div></div></div>
 <section class="card"><h2>评估总览</h2><div class="table-wrap"><table><thead><tr><th>Stylized fact</th><th>本路径结论</th><th>关键结果</th></tr></thead><tbody>
-{% for n, a in g.assessment.by_fact.items() %}<tr><td><a href="#{{ g.id }}-fact-{{ n }}">{{ n }}. {{ a.name }}</a></td><td>{{ a.label }}{% if a.classical_alignment_label is defined %}<br><span class="key">{{ a.classical_alignment_label }}</span>{% endif %}{% if a.scope_note %}<br><span class="key">{{ a.scope_note }}</span>{% endif %}<br><span class="badge {{ a.evidence_level }} conclusion-{{ a.conclusion }}">{{ a.evidence_label }}</span></td><td>{% if a.metrics %}{% for m in a.metrics %}<span class="key">{{ m.label }}</span> {{ m.value|number }}{{ m.unit }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% else %}{{ a.summary }}{% endif %}</td></tr>{% endfor %}
+{% for n, a in g.assessment.by_fact.items() %}<tr><td><a href="#{{ g.id }}-fact-{{ n }}">{{ n }}. {{ a.name }}</a></td><td>{{ status_badge(a) }}{% if a.classical_alignment_label is defined %}<br><span class="key">{{ a.classical_alignment_label }}</span>{% endif %}{% if a.scope_note %}<br><span class="key">{{ a.scope_note }}</span>{% endif %}<br><span class="key">{{ a.evidence_label }}</span></td><td>{% if a.metrics %}{% for m in a.metrics %}<span class="key">{{ m.label }}</span> {{ m.value|number }}{{ m.unit }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% else %}{{ a.summary }}{% endif %}</td></tr>{% endfor %}
 </tbody></table></div><p class="caption">区间、模拟参照检验与模型比较分别标注。指标含义和判读规则见<a href="https://github.com/dingv/financial-stylized-facts/blob/main/docs/learning-guide.md">通用教学文档</a>。</p></section>
 {% for warning in g.warnings %}<div class="notice">{{ warning }}</div>{% endfor %}
 <section class="card"><h2>价格与收益</h2><img src="{{ g.images.timeline }}" alt="{{ g.asset_id }} {{ g.path_id }} 价格和收益时间序列"><p class="caption">上：价格。下：{{ clock_label }} 对数收益。</p></section>
 {% for n, a in g.assessment.by_fact.items() %}<section class="card" id="{{ g.id }}-fact-{{ n }}">
-<h2>{{ n }}. {{ a.name }}</h2><span class="badge {{ a.evidence_level }} conclusion-{{ a.conclusion }}">{{ a.label }} · {{ a.evidence_label }}</span>
+<h2>{{ n }}. {{ a.name }}</h2>{{ status_badge(a) }} <span class="key">{{ a.evidence_label }}</span>
 <p class="finding">{{ a.summary }}</p>
 {% if a.stability_summary %}<p class="caption">{{ a.stability_summary }}</p>{% endif %}
 {% if a.classical_alignment_label is defined %}<p><strong>{{ a.classical_alignment_label }}</strong></p>{% endif %}
