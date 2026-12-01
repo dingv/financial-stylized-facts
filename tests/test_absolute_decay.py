@@ -15,8 +15,23 @@ def test_pairs_do_not_bridge_a_gap_and_use_pearson():
     assert result["conclusion"] == "insufficient_data"
 
 
-def test_negative_lags_preclude_log_fit():
+def test_alternating_correlations_are_fitted_but_not_slow_decay():
     x = np.tile([1.,2.],100)
     result = loglog_decay([x], AnalysisConfig(volatility_max_lag=20, decay_bootstrap_reps=0))
-    assert result["beta"] is None and result["conclusion"] == "mixed"
+    assert result["beta"] is not None and result["conclusion"] == "mixed"
+    assert result['nonpositive_lags'] > 0
     assert result["rows"][4]["acf"] == pytest.approx(-1)
+
+
+def test_signed_decay_uses_full_range(monkeypatch):
+    from financial_stylized_facts import absolute_decay
+    values = .4*(np.arange(1, 41)/5)**(-.4)
+    values[19] = -.01
+    sequence = iter(values)
+    monkeypatch.setattr(absolute_decay, '_pearson', lambda moments, n: next(sequence))
+    result = loglog_decay([np.arange(200.)], AnalysisConfig(volatility_max_lag=40, decay_bootstrap_reps=0))
+    assert result['beta'] is not None
+    assert result['nonpositive_lags'] == 1
+    assert result['rows'][19]['acf'] == -.01
+    assert result['conclusion'] == 'inconclusive'
+    assert result['fit_method'] == 'original_scale_signed_acf'

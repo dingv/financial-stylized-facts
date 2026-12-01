@@ -10,7 +10,7 @@ from .inference import holm_family
 
 from .findings import at_lag, lag_label, number
 
-RULE_VERSION = "5"
+RULE_VERSION = "6"
 NORMAL_TAIL_3 = erfc(3 / sqrt(2))
 FACT_NAMES = ["收益线性相关较弱", "厚尾", "涨跌不对称", "聚合高斯化", "间歇性", "波动聚集",
               "条件厚尾", "波动相关缓慢衰减", "杠杆效应", "成交量与波动相关", "时间尺度不对称"]
@@ -219,8 +219,14 @@ def assess(group, config):
             text, [metric("分位数偏度", skew), metric("普通偏度", asym["skewness"])], level="interval" if supported else "descriptive", evidence=e)
 
     scales = group["aggregation"]["scales"]
-    if len(scales) < 2 or any(s["excess_kurtosis"] is None or s["normal_quantile_rmse"] is None or s["n"] < 100 for s in scales):
-        unavailable(4, "需要至少两个配置尺度，且每个尺度至少 100 条可计算收益。")
+    configured_scales = scales
+    scales = []
+    for scale in configured_scales:
+        if scale["n"] < 100 or scale["excess_kurtosis"] is None or scale["normal_quantile_rmse"] is None:
+            break
+        scales.append(scale)
+    if len(scales) < 2:
+        unavailable(4, "从最短尺度起，至少需要两个连续配置尺度各有 100 条可计算收益。")
     else:
         first, last = scales[0], scales[-1]
         closer = abs(last["excess_kurtosis"]) < abs(first["excess_kurtosis"]) and last["normal_quantile_rmse"] < first["normal_quantile_rmse"]
@@ -228,9 +234,12 @@ def assess(group, config):
         text = f"从 {lag_label(config, factor=first['factor'])} 到 {lag_label(config, factor=last['factor'])}，"
         text += "峰度与分位数距离都趋近高斯" if closer else "峰度与分位数距离没有共同趋近高斯"
         text += "；中间尺度存在反复。" if closer and not monotonic else "。"
+        if len(scales) < len(configured_scales):
+            text += " 全配置范围样本不足；以上仅为可评估的连续尺度范围。"
         add(4, "indicative" if closer else "mixed", "有聚合高斯化迹象" if closer else "未见一致趋势", text,
             [metric("最短尺度超额峰度", first["excess_kurtosis"]), metric("最长尺度超额峰度", last["excess_kurtosis"])],
-            evidence={"monotonic": monotonic, "scales": scales, "minimum_returns_per_scale": 100})
+            evidence={"monotonic": monotonic, "scales": scales, "configured_scales": configured_scales,
+                      "partial_scope": len(scales) < len(configured_scales), "minimum_returns_per_scale": 100})
 
     it = group["intermittency"]
     fi = it.get('inference', {})
@@ -259,6 +268,10 @@ def assess(group, config):
             c, label, text, level = "supported", "短期波动聚集有支持", f"两种波动指标在 lag {', '.join(map(str, common))} 均有正相关区间支持，包含连续两个滞后。", "interval"
         elif common:
             c, label, text, level = "indicative", "局部正相关", f"两种指标仅在 lag {', '.join(map(str, common))} 共同获得正相关区间支持。", "interval"
+        elif any(any(lag+1 in evidence["positive_lags"] for lag in evidence["positive_lags"]) for evidence in (ea, es)):
+            sources = [name for name, evidence in (("绝对收益", ea), ("平方收益", es))
+                       if any(lag+1 in evidence["positive_lags"] for lag in evidence["positive_lags"])]
+            c, label, text, level = "indicative", "有波动聚集迹象", "、".join(sources)+"在连续滞后上检出正相关；两种指标尚未共同确认。", "interval"
         else:
             c, label, text, level = "inconclusive", "聚集证据不足", "在所检滞后内，两种波动指标尚未给出共同且持续的正相关区间证据。", "descriptive"
         add(6, c, label, text, [metric("绝对收益 ACF(1)", a), metric("平方收益 ACF(1)", s)],

@@ -108,11 +108,31 @@ def test_single_extreme_is_kept_and_disclosed():
     assert g == before
 
 
-def test_configured_coarse_endpoint_not_replaced_with_better_scale():
+def test_aggregation_reports_sample_based_partial_scope():
     g,c = example()
-    # Configured last scale is unreliable; cannot choose a better intermediate scale.
     g['aggregation']['scales'][-1]['n'] = 20
+    result = assess(g,c)['by_fact']['4']
+    assert result['evidence']['partial_scope']
+    assert result['evidence']['scales'] == g['aggregation']['scales'][:-1]
+    assert '全配置范围样本不足' in result['summary']
+    g['aggregation']['scales'][1]['n'] = 20
     assert assess(g,c)['by_fact']['4']['conclusion'] == 'insufficient_data'
+
+
+def test_one_proxy_clustering_is_indicative_only_when_sustained():
+    g,c = example()
+    for proxy in ['absolute_return', 'squared_return']:
+        hac(g,c,'acf',proxy)
+    for row in g['dependence_uncertainty']['rows']:
+        if row['proxy'] == 'absolute_return' and row['lag'] == 2:
+            row['familywise_lower'] = .01
+    assert assess(g,c)['by_fact']['6']['conclusion'] == 'inconclusive'
+    for row in g['dependence_uncertainty']['rows']:
+        if row['proxy'] == 'absolute_return' and row['lag'] == 3:
+            row['familywise_lower'] = .01
+    result = assess(g,c)['by_fact']['6']
+    assert result['conclusion'] == 'indicative'
+    assert result['label'] == '有波动聚集迹象'
 
 
 def test_negative_leverage_and_timescale_direction_are_not_confused():

@@ -30,6 +30,8 @@ def test_end_to_end_reports_are_separate_and_safe(tmp_path):
     assert [g["distribution"]["n"] for g in result["groups"]] == [80, 80]
     assert result["groups"][0]["distribution"]["status"] == "zero_variance"
     text = (out / "index.html").read_text()
+    assert 'conclusion-indicative' in text
+    assert '.badge.conclusion-indicative{background:#eaf5df' in text
     assert '<script>alert("x")</script>' not in text
     assert "&lt;script&gt;" in text
     assert text.count("data:image/png;base64,") == 27

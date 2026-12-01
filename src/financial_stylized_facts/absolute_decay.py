@@ -1,5 +1,6 @@
 """Finite-range absolute-return decay on Pearson pairs at their original lags."""
 import numpy as np
+from .decay import fit_decay
 
 
 def _pearson(moments, n):
@@ -52,7 +53,7 @@ def loglog_decay(segments, config):
                   status="insufficient_data", conclusion="insufficient_data")
     scale = max((a.max() for a in runs), default=0.)
     if end < 6 or not scale:
-        result["summary"] = "拟合需要至少两个预设滞后点和有变化的绝对收益。"
+        result["summary"] = "拟合需要至少八个预设滞后点和有变化的绝对收益。"
         return result
     runs = [a/scale for a in runs]
     for lag in range(1, end+1):
@@ -73,25 +74,23 @@ def loglog_decay(segments, config):
                 row["lower"], row["upper"] = _pair_interval(parts, pairs, block, reps, rng)
 
     rows = result["rows"][4:]
+    if len(rows) < 8:
+        result["summary"] = "拟合需要至少八个预设滞后点；已保留可计算的相关系数。"
+        return result
     if any(r["acf"] is None for r in rows):
         result["summary"] = f"lag 5–{end} 的配对或方差不足，无法评估完整范围。"
         return result
     result["status"] = "computed"
     acf = np.array([r["acf"] for r in rows])
-    if np.any(acf <= 0):
-        result.update(conclusion="mixed", summary=f"lag 5–{end} 中有 {int(sum(acf <= 0))} 个绝对收益相关系数为零或负，未见全范围持续正相关。")
-        return result
     k = np.arange(5, end+1)
-    y = np.log(acf)
-    slope, intercept = np.polyfit(np.log(k), y, 1)
-    residual = y - (intercept + slope*np.log(k))
-    total = np.sum((y-y.mean())**2)
-    beta = float(-slope)
-    result.update(beta=beta, amplitude=float(np.exp(intercept)),
-                  r_squared=float(1-residual@residual/total) if total > 0 else None)
-    summary = f"lag 5–{end} 的绝对收益自相关始终为正，从 {acf[0]:.3f} 到 {acf[-1]:.3f}。"
+    fit = fit_decay(k, acf, "power")
+    beta = fit["shape"]
+    result.update(beta=beta, amplitude=fit["amplitude"]*5**beta,
+                  r_squared=fit["r_squared"], fit_method="original_scale_signed_acf",
+                  nonpositive_lags=int(sum(acf <= 0)), fit_boundary=fit["boundary"])
+    summary = f"lag 5–{end} 在原尺度拟合全部相关系数（含 {int(sum(acf <= 0))} 个非正值）。"
     endpoint = rows[-1]["lower"]
-    if 0 < beta < 1 and acf[-1] < acf[0]:
+    if not fit["boundary"] and 0 < beta < 1 and (fit["r_squared"] or 0) > 0 and acf[-1] < acf[0]:
         if endpoint is not None and endpoint > 0:
             result.update(conclusion="indicative", summary=summary+"远端仍有正相关，衰减的具体形式尚不明确。")
         else:
