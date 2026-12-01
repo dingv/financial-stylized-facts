@@ -2,12 +2,13 @@
 
 Point estimates are unchanged; unavailable inference is recorded separately.
 """
-from math import erfc, sqrt, log
+from math import erfc, sqrt
 from dataclasses import replace
 from scipy.stats import norm
 from .inference import holm_family
 
 
+from .aggregation_trend import slope_weights
 from .diagnostics import effective_scales
 from .findings import at_lag, lag_label, number
 
@@ -233,14 +234,15 @@ def assess(group, config):
 
     configured_scales = group["aggregation"]["scales"]
     scales = list(effective_scales(configured_scales))
+    trend = group["aggregation"].get("trend", {"status":"unavailable", "reason":"缺少整体趋势重采样结果"})
     if len(scales) < 2:
         unavailable(4, "从最短尺度起，至少需要两个连续配置尺度各有 100 条可计算收益。")
     else:
         first, last = scales[0], scales[-1]
-        x = [log(row["factor"]) for row in scales]
         distance = [abs(row["excess_kurtosis"]) for row in scales]
-        mean_x, mean_y = sum(x)/len(x), sum(distance)/len(distance)
-        slope = sum((v-mean_x)*(y-mean_y) for v,y in zip(x,distance)) / sum((v-mean_x)**2 for v in x)
+        slope = float(slope_weights([row["factor"] for row in scales]) @ distance)
+        computed = trend["status"] == "computed"
+        supported = computed and slope < 0 and trend["upper"] < 0
         closer = slope < 0
         monotonic = all(b <= a for a,b in zip(distance, distance[1:]))
         text = f"从 {lag_label(config, factor=first['factor'])} 到 {lag_label(config, factor=last['factor'])}，"
@@ -248,10 +250,20 @@ def assess(group, config):
         text += "；中间尺度存在反复。" if closer and not monotonic else "。"
         if len(scales) < len(configured_scales):
             text += " 全配置范围样本不足；以上仅为可评估的连续尺度范围。"
-        add(4, "indicative" if closer else "mixed", "有聚合高斯化迹象" if closer else "未见一致趋势", text,
+        if computed:
+            text += (f" β={slope:.3g}，{trend['confidence_level']:.1%} {trend['method'].upper()} 区间"
+                     f" [{trend['lower']:.3g}, {trend['upper']:.3g}]。")
+        else:
+            text += f" β={slope:.3g}，区间不可用（{trend['reason']}）。"
+        conclusion, label = ("supported", "聚合高斯化有统计支持") if supported else (
+            ("indicative", "有聚合高斯化迹象") if closer else ("not_detected", "未观察到聚合高斯化趋势"))
+        add(4, conclusion, label, text,
             [metric("最短尺度超额峰度", first["excess_kurtosis"]), metric("最长尺度超额峰度", last["excess_kurtosis"])],
-            evidence={"absolute_kurtosis_log_scale_slope": slope, "monotonic": monotonic, "scales": scales, "configured_scales": configured_scales,
+            level="interval" if computed else "descriptive",
+            evidence={"trend": trend, "absolute_kurtosis_log_scale_slope": slope, "monotonic": monotonic, "scales": scales, "configured_scales": configured_scales,
                       "partial_scope": len(scales) < len(configured_scales), "minimum_returns_per_scale": 100})
+
+    rows["4"].update(rule_id="sf4.v8", inference_status=trend["status"], inference_reason=trend["reason"])
 
     it = group["intermittency"]
     fi = it.get('inference', {})

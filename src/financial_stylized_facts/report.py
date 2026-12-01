@@ -31,6 +31,7 @@ from .uncertainty import uncertainty_diagnostics
 from .inference import dependence_uncertainty
 from .first_passage import first_passage_diagnostics
 from .findings import summarize, lag_label, human_timestamp
+from .aggregation_trend import trend_inference
 from .assessment import assess, RULE_VERSION
 
 
@@ -676,6 +677,10 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
         diagnostics['intermittency']['uncertainty'] = {'status':diagnostics['intermittency']['inference']['status'],
             'reference':'group.intermittency.inference','scope':'极端事件 Fano 置换检验；不覆盖 RMS 或 3σ 片段长度'}
         conditional, residual_arrays = conditional_diagnostics(sampled, config, str(asset)+"\0"+str(path))
+        returns = [g.log_return.to_numpy(dtype=float)[1:]
+                   for _,g in sampled.groupby("session_id", sort=False)]
+        diagnostics["aggregation"]["trend"] = trend_inference(
+            returns, diagnostics["aggregation"]["scales"], config, str(asset)+"\0"+str(path))
         diagnostics["aggregation"]["uncertainty"] = {"method": {"mbb":"segment_moving_block_percentile","hac":"unsupported"}.get(config.ci_method, "segment_circular_block_percentile"),
             "confidence_level": config.confidence_level, "ci_method": config.ci_method if config.ci_method != "auto" else "cbb", "garch_parameters": "fixed", "reference": "pareto.scales"}
         diagnostics["pareto"] = tail_diagnostics_by_scale(
@@ -940,6 +945,10 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
         "lower","upper","valid_reps","status","reason","ci_method","confidence_level","block_length",
         "bootstrap_samples","seed_entropy","n"]).to_csv(output_dir/"scale_intervals.csv", index=False)
     pd.DataFrame(skewness_rows).to_csv(output_dir / "skewness_scales.csv", index=False)
+    trend_rows = [{"asset_id": g["asset_id"], "path_id": g["path_id"], **{
+        k: json.dumps(v) if isinstance(v, list) else v for k,v in g["aggregation"]["trend"].items()}}
+        for g in result["groups"]]
+    pd.DataFrame(trend_rows).to_csv(output_dir / "aggregation_trend.csv", index=False)
     pd.DataFrame(scale_rows).to_csv(output_dir / "scales.csv", index=False)
     pd.DataFrame(volume_rows, columns=["asset_id", "path_id", "proxy", "unit", "pearson", "spearman", "pair_count", "status", "rank_status"]).to_csv(output_dir/"volume.csv", index=False)
     pd.DataFrame(volume_lag_rows, columns=["asset_id", "path_id", "proxy", "unit", "lag", "lag_seconds", "observation_unit", "correlation", "pair_count", "status", "reason"]).to_csv(output_dir/"volume_lag.csv", index=False)
