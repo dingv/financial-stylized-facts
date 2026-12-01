@@ -454,7 +454,7 @@ def _dependence_plots(diagnostics, config, directory, group_id):
         factor, xlabel = 1., "Lag (observations)"
     fig = _figure(height=3.6)
     axes = fig.subplots(1, 2, sharey=True)
-    for ax, proxy, title in zip(axes, ["squared", "absolute"], ["Squared-return proxy", "Absolute-return proxy"]):
+    for ax, proxy, title in zip(axes, ["absolute", "squared"], ["Absolute-return proxy", "Squared-return proxy"]):
         estimate = diagnostics["leverage"][proxy]
         values = [np.nan if v is None else v for v in estimate["values"]]
         ax.axhline(0, color="#9aa3ad", linewidth=.8)
@@ -462,6 +462,14 @@ def _dependence_plots(diagnostics, config, directory, group_id):
         if np.isfinite(values).any():
             ax.plot(np.asarray(estimate["lags"])*factor, values, color="#2563a6", linewidth=1, marker=".", markersize=3)
             _inference_band(ax, diagnostics["dependence_uncertainty"], "leverage", proxy, factor)
+            for side, sign, color in (("past", -1, "#927448"), ("future", 1, "#378374")):
+                mean = diagnostics["dependence_uncertainty"]["leverage_means"][proxy][side]
+                if mean["estimate"] is not None:
+                    x = np.array([1, mean["k"]])*sign*factor
+                    ax.plot(x, [mean["estimate"]]*2, "--", color=color, lw=1.7,
+                            marker="_" if mean["k"] == 1 else None, label=side.capitalize()+" mean")
+            if ax.get_legend_handles_labels()[0]:
+                ax.legend(loc="lower left", frameon=False, fontsize=7, ncol=2)
         else:
             ax.text(.5, .5, "Not computable", transform=ax.transAxes, ha="center")
         ax.set(title=title, xlabel=xlabel)
@@ -738,7 +746,7 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
         diagnostics["asymmetry"]["scales"] = skewness_by_scale(
             sampled, diagnostics["aggregation"]["scales"], config, str(asset)+"\0"+str(path))
         diagnostics["uncertainty"] = uncertainty_diagnostics(sampled, config, seed_key=str(asset)+"\0"+str(path))
-        diagnostics["dependence_uncertainty"] = dependence_uncertainty(sampled, config, acfs)
+        diagnostics["dependence_uncertainty"] = dependence_uncertainty(sampled, config, acfs, diagnostics["leverage"])
         _align_inference(diagnostics["dependence_uncertainty"], acfs, diagnostics)
         for estimate in acfs.values():
             estimate["uncertainty"] = {"reference": "group.dependence_uncertainty", "scope": "仅指定早期滞后；主要设置的置信区间，非长记忆检验"}
@@ -1035,6 +1043,10 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
     mean_rows = [{"asset_id": g["asset_id"], "path_id": g["path_id"], **row} for g in result["groups"]
                  for row in g["dependence_uncertainty"]["mean_acf"].values()]
     pd.DataFrame(mean_rows).to_csv(output_dir/"mean_acf.csv", index=False)
+    leverage_means = [dict(asset_id=g["asset_id"], path_id=g["path_id"], **row)
+                      for g in result["groups"] for proxy in g["dependence_uncertainty"]["leverage_means"].values()
+                      for row in proxy.values()]
+    pd.DataFrame(leverage_means).to_csv(output_dir/"leverage_means.csv", index=False)
     pd.DataFrame(primary_dependence_rows).to_csv(output_dir/"primary_dependence_intervals.csv", index=False)
     pd.DataFrame(dependence_rows, columns=["asset_id", "path_id", "family", "proxy", "lag", "bandwidth", "lag_seconds", "bandwidth_seconds", "base_observations_per_slot", "observation_unit", "estimate", "pair_count", "standard_error", "lower", "upper", "familywise_lower", "familywise_upper", "status", "reason","ci_method","confidence_level"]).to_csv(output_dir/"dependence_intervals.csv", index=False)
     pd.DataFrame(first_passage_rows,columns=["asset_id","path_id","direction","configured_threshold","threshold_unit","log_threshold","all_starts","full_horizon_starts","configured_horizon","horizon","elapsed_seconds","observation_unit","full_hits","full_cdf","observed_hits","early_censored","all_start_lower_bound","all_start_upper_bound"]).to_csv(output_dir/"first_passage.csv",index=False)

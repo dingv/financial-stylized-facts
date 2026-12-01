@@ -236,18 +236,86 @@ def mean_acf_point(acf, proxy, config):
                 reason="预设范围内有不可计算的 ACF" if not complete else "整体区间未计算")
 
 
-def joint_acf_interval(row, joint_scores, masks, config, *, max_lag=None):
+def joint_mean_interval(row, joint_scores, masks, config, *, max_lag=None, family="mean_acf", bounds=(-1., 1.)):
     """The derivative of a fixed equal-weight mean is the mean of its derivatives."""
     k = row["k"]
     ci = primary_interval(row["estimate"], [score/k for score in joint_scores],
-                          row["minimum_pairs"], family="mean_acf", proxy=row["proxy"],
+                          row["minimum_pairs"], family=family, proxy=row["proxy"], bounds=bounds,
                           lag=k if max_lag is None else max_lag, config=config, masks=masks)
     for key in ("lower", "upper", "standard_error", "status", "reason", "required_pairs",
                 "bandwidth", "block_length", "bootstrap_samples", "seed"):
         row[key] = ci.get(key)
 
 
-def dependence_uncertainty(sampled, config, acfs=None):
+# Retain the interface used by the far-lag ACF analysis.
+joint_acf_interval = joint_mean_interval
+
+
+def leverage_mean_points(curves, config):
+    """Equal-weight means over all K planned lags, with no imputation or lag selection."""
+    k = min(config.inference_max_lag, config.max_lag)
+    result = {}
+    for proxy, curve in curves.items():
+        points = dict(zip(curve["lags"], curve["values"]))
+        counts = dict(zip(curve["lags"], curve["pair_counts"]))
+        estimates = {}
+        for side, sign in (("future", 1), ("past", -1)):
+            values = [points.get(sign*i) for i in range(1, k+1)]
+            estimates[side] = float(np.mean(values)) if None not in values else None
+        estimates["difference"] = (estimates["future"] - estimates["past"]
+                                   if None not in estimates.values() else None)
+        min_pairs = min(counts.get(i, 0) for i in range(1, k+1))
+        result[proxy] = {
+            side: dict(proxy=proxy, statistic=side, k=k, estimate=value, minimum_pairs=min_pairs,
+                       confidence_level=config.confidence_level, ci_method=config.correlation_method,
+                       lower=None, upper=None, standard_error=None, status="not_computable",
+                       reason="整体区间未计算" if value is not None else "预设范围的配对不足或配对方差退化")
+            for side, value in estimates.items()}
+    return result
+
+
+def leverage_intervals(runs, means, config, *, local_rows=None, primary_rows=None):
+    """Pool Pearson influence vectors at the earlier endpoint of each unordered pair."""
+    runs = _scaled(runs)
+    masks = [np.ones(len(a), dtype=bool) for a in runs]
+    for proxy, transform in (("absolute", np.abs), ("squared", np.square)):
+        rows = means[proxy]
+        k = rows["future"]["k"]
+        totals = {side: [np.zeros_like(a) for a in runs] for side in ("future", "past")
+                  if rows[side]["estimate"] is not None and rows[side]["status"] != "resource_limit"}
+        volatility = [transform(a) for a in runs]
+        for lag in (*range(-k, 0), *range(1, k+1)):
+            estimate, scores, n = pearson_influence(runs, volatility, lag)
+            if primary_rows is not None:
+                primary_rows.append(primary_interval(estimate, scores, n, family="leverage", proxy=proxy,
+                                                     lag=lag, config=config, masks=masks))
+                if config.include_hac_sensitivity:
+                    local_rows.extend(interval_rows(estimate, scores, n, family="leverage", proxy=proxy,
+                                                    lag=lag, config=config))
+            side = "future" if lag > 0 else "past"
+            if side not in totals:
+                continue
+            if estimate is None:
+                del totals[side]
+                rows[side].update(status="not_computable", reason="配对方差退化，无法计算影响贡献")
+                continue
+            for total, score in zip(totals[side], scores):
+                if lag > 0:
+                    total += score
+                else:
+                    # pearson_influence indexes the later return for a negative lag.
+                    total[:lag] += score[-lag:]
+        if "future" in totals and "past" in totals:
+            totals["difference"] = [f-p for f,p in zip(totals["future"], totals["past"])]
+        elif rows["difference"]["estimate"] is not None and rows["difference"]["status"] != "resource_limit":
+            rows["difference"]["reason"] = "有一侧的整体影响贡献不可用"
+        # A common family seed gives both sides and their contrast the same block weights.
+        for side, scores in totals.items():
+            bounds = (-2., 2.) if side == "difference" else (-1., 1.)
+            joint_mean_interval(rows[side], scores, masks, config, family="leverage_mean", bounds=bounds)
+
+
+def dependence_uncertainty(sampled, config, acfs=None, leverage=None):
     """Bounded inference for ACF, signed leverage and coarse/fine differences."""
     result = {"status":"disabled","reason":"本次关闭时间依赖指标的近似区间",
               "method":"delta_bartlett_hac","confidence_level":config.confidence_level,"small_sample_correction":False,
@@ -267,12 +335,19 @@ def dependence_uncertainty(sampled, config, acfs=None):
         acfs = three_acfs(sampled, config.max_lag, config.min_pairs)
     means = {p: mean_acf_point(acfs[p], p, config) for p in ("absolute_return", "squared_return")}
     result["mean_acf"] = means
+    from .dependence import lagged_volatility_correlation, leverage_runs
+    arrays = [g.log_return.to_numpy(float) for _,g in sampled.groupby("session_id",sort=False)]
+    if leverage is None:
+        leverage = {p: lagged_volatility_correlation(arrays, result["max_lag"], config.min_pairs, p)
+                    for p in ("absolute", "squared")}
+    signed_means = leverage_mean_points(leverage, config)
+    result["leverage_means"] = signed_means
+    leverage_rows = [row for stats in signed_means.values() for row in stats.values()]
     if config.dependence_inference == "off":
-        for row in means.values():
+        for row in [*means.values(), *leverage_rows]:
             if row["estimate"] is not None:
                 row.update(status="disabled", reason=result["reason"])
         return result
-    arrays = [g.log_return.to_numpy(float) for _,g in sampled.groupby("session_id",sort=False)]
     nslots = sum(map(len,arrays))
     limit = result["max_lag"]
     work = nslots*limit*(7+1/config.coarse_factor)*(max(config.hac_bandwidths)+automatic_bandwidth(nslots,limit)+2)
@@ -286,7 +361,7 @@ def dependence_uncertainty(sampled, config, acfs=None):
     result["estimated_work"] = int(np.ceil(work))
     if work>config.inference_max_work:
         result.update(status="resource_limit",reason="相关性区间工作量超过上限；未截短样本或删减配置")
-        for row in means.values():
+        for row in [*means.values(), *leverage_rows]:
             if row["estimate"] is not None:
                 row.update(status="resource_limit", reason=result["reason"])
         return result
@@ -306,14 +381,19 @@ def dependence_uncertainty(sampled, config, acfs=None):
                 rows.extend(interval_rows(estimate,scores,pairs,family="acf",proxy=proxy,lag=lag,config=config))
             primary.append(primary_interval(estimate,scores,pairs,family="acf",proxy=proxy,lag=lag,config=config,masks=masks))
         if joint:
-            joint_acf_interval(mean, joint, masks, config)
-    for proxy,transform in [("absolute",np.abs),("squared",np.square)]:
-        series = [transform(a) for a in arrays]
-        for lag in list(range(-limit,0))+list(range(1,limit+1)):
-            estimate,scores,pairs = pearson_influence(arrays,series,lag)
-            if config.include_hac_sensitivity:
-                rows.extend(interval_rows(estimate,scores,pairs,family="leverage",proxy=proxy,lag=lag,config=config))
-            primary.append(primary_interval(estimate,scores,pairs,family="leverage",proxy=proxy,lag=lag,config=config,masks=masks))
+            joint_mean_interval(mean, joint, masks, config)
+    runs = leverage_runs(arrays)
+    # Reserve incremental work for six joint intervals without altering the other facts' budgets.
+    if config.correlation_method == "hac":
+        width = automatic_bandwidth(nslots, limit) if config.hac_bandwidth == "auto" else config.hac_bandwidth
+        extra_work = 6*nslots*(width+1)
+    else:
+        extra_work = 6*(nslots//block + len(runs))*config.ci_reps
+    if work + extra_work > config.inference_max_work:
+        for row in leverage_rows:
+            if row["estimate"] is not None:
+                row.update(status="resource_limit", reason="整体杠杆相关区间工作量超过上限")
+    leverage_intervals(runs, signed_means, config, local_rows=rows, primary_rows=primary)
     blocks,_ = coarse_fine_blocks([a[1:] for a in arrays],config.coarse_factor)
     coarse, fine = [c for c,f in blocks],[f for c,f in blocks]
     for lag in range(1,limit+1):

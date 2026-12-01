@@ -120,14 +120,21 @@ def test_aggregation_reports_sample_based_partial_scope():
 
 def test_negative_leverage_and_timescale_direction_are_not_confused():
     g,c = example()
-    for p in ['absolute','squared']:
-        hac(g,c,'leverage',p,lower=-.2,upper=-.01)
-    hac(g,c,'timescale','difference',lower=-.2,upper=-.01)
-    a=assess(g,c)['by_fact']
-    assert a['9']['conclusion'] == 'supported'
-    assert a['11']['label'] == '粗在前更强'
-    g['dependence_uncertainty']['rows']=[r for r in g['dependence_uncertainty']['rows'] if r['family']!='leverage' or r['proxy']=='absolute']
-    assert assess(g,c)['by_fact']['9']['conclusion'] != 'supported'
+    from financial_stylized_facts.inference import leverage_mean_points
+    means = leverage_mean_points(g["leverage"], c)
+    g["dependence_uncertainty"]["leverage_means"] = means
+    means["absolute"]["future"].update(estimate=-.1, lower=-.2, upper=-.01, status="computed", reason=None)
+    hac(g,c,"timescale","difference",lower=-.2,upper=-.01)
+    a=assess(g,c)["by_fact"]
+    assert a["9"]["conclusion"] == "supported" and a["9"]["time_asymmetry"] == "unavailable"
+    assert a["11"]["label"] == "粗在前更强"
+    # Neither local significance nor the squared proxy can reverse the primary verdict.
+    hac(g,c,"leverage","absolute",lower=.1,upper=.2)
+    means["squared"]["future"].update(estimate=.15, lower=.1, upper=.2)
+    means["absolute"]["difference"].update(estimate=.11, lower=.02, upper=.2)
+    means["absolute"]["future"].update(estimate=.02, lower=0., upper=.04)
+    a=assess(g,c)["by_fact"]["9"]
+    assert a["conclusion"] == "inconclusive" and a["time_asymmetry"] == "positive"
 
 
 @pytest.mark.parametrize('values', [[np.nan], [np.nan,0,0,0,0], [np.nan,.1,-.1]])

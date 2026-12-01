@@ -117,7 +117,7 @@ fsf analyze prices.csv --output /tmp/mbb-report --frequency 5min --timezone UTC 
 | `--bootstrap-samples` | 显式设置优先于旧参数 bootstrap_reps。auto 沿用旧默认 399；显式区块方法默认 1000。旧参数非默认值继续生效，0 关闭重采样。 |
 | `--block-length` | 固定正整数，或 cube_root，即有效样本数（相关性为配对数）的立方根向下取整，最少 1。显式 MBB/CBB 默认 cube_root。未指定时 auto 保留原先的尺度和块长方案。 |
 | `--hac-bandwidth` | 0–1000 的整数或 auto。主要 HAC 自适应规则取 lag 绝对值与 Newey–West 样本量规则中的较大值。过短带宽返回原因。 |
-| `--lag-adjustment holm/bonferroni` | 收益/波动 ACF、杠杆和粗细尺度差的主要滞后家族，默认 Holm。量价滞后保留独立的 Bonferroni 家族。 |
+| `--lag-adjustment holm/bonferroni` | 收益/波动 ACF、杠杆和粗细尺度差的逐 lag 家族，默认 Holm。量价滞后保留独立的 Bonferroni 家族。 |
 | `--ci-sensitivity` | 显式选择主要方法时，额外计算原有多带宽 HAC 稳定性对照，写入数值结果。auto 保留旧带宽对照。 |
 
-主要相关性结果见 `primary_dependence_intervals.csv`，带宽对照见 `dependence_intervals.csv`，量价滞后见 `volume_lag_intervals.csv`。边际统计见 `uncertainty.csv`，多尺度峰度与左右尾指数见 `scale_intervals.csv`。详细状态、阈值、种子及样本范围见 `results.json`。分日数据应提供正确的 session_id；连续采样模式按声明的交易段分析，隔夜交易日历需由数据提供。
+第 9 项的 `leverage_means.csv` 给出两种代理的 future、past 和 difference 共六行，包括 K、最少配对数、估计值、区间、实际方法与不可用原因。JSON 同步保存在 `groups[].dependence_uncertainty.leverage_means`。逐 lag 曲线和 lag 1 保存在 `leverage.csv`。逐 lag 的主要区间见 `primary_dependence_intervals.csv`，带宽对照见 `dependence_intervals.csv`，量价滞后见 `volume_lag_intervals.csv`。边际统计见 `uncertainty.csv`，多尺度峰度与左右尾指数见 `scale_intervals.csv`。详细状态、阈值、种子及样本范围见 `results.json`。分日数据应提供正确的 session_id；连续采样模式按声明的交易段分析，隔夜交易日历需由数据提供。

@@ -36,6 +36,21 @@ def test_end_to_end_reports_are_separate_and_safe(tmp_path):
     assert ["waiting" in g["figures"] for g in result["groups"]] == [False, True]
     assert text.count("data:image/png;base64,") == 27
     assert "path-select" in text and "评估总览" in text
+    leverage_table = pd.read_csv(out/"leverage_means.csv")
+    assert len(leverage_table) == 6*len(result["groups"])
+    for group_index, group in enumerate(result["groups"]):
+        saved = leverage_table[leverage_table.path_id == group["path_id"]]
+        stats = group["dependence_uncertainty"]["leverage_means"]
+        for entry in saved.itertuples():
+            row = stats[entry.proxy][entry.statistic]
+            assert entry.status == row["status"] and entry.k == row["k"]
+            if row["estimate"] is None:
+                assert pd.isna(entry.estimate)
+            else:
+                assert entry.estimate == pytest.approx(row["estimate"])
+        card = text.split(f'id="g{group_index:04d}-fact-9">', 1)[1].split("</section>", 1)[0]
+        assert card.count('class="metric"') == 2 and card.count("<img ") == 1
+        assert "未来绝对收益平均相关" in card and "未来减过去 D" in card
     numerical = (out / "results.json").read_text()
     assert "NaN" not in numerical and "Infinity" not in numerical
     assert json.loads(numerical)["coverage"][6]["status"] == "parametric_bootstrap_test"

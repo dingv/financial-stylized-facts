@@ -5,7 +5,7 @@ Point estimates are unchanged; unavailable inference is recorded separately.
 from math import erfc, sqrt
 from dataclasses import replace
 from scipy.stats import norm
-from .inference import holm_family, mean_acf_point
+from .inference import holm_family, mean_acf_point, leverage_mean_points
 
 
 from .aggregation_trend import slope_weights
@@ -365,26 +365,37 @@ def assess(group, config):
     rows["8"]["rule_id"] = "sf8.finite-decay.v1"
     rows["8"]["references"] = ["volatility_persistence.loglog_decay"]
 
-    ev = [lag_evidence(group, config, "leverage", p) for p in ("absolute", "squared")]
-    primary_policy = "primary_rows" in group["dependence_uncertainty"]
-    negative = ev[0]["negative_lags"] if primary_policy else sorted(set(ev[0]["negative_lags"]) & set(ev[1]["negative_lags"]))
-    lv = [at_lag(group["leverage"][p], 1) for p in ("absolute", "squared")]
-    if any(v is None for v in lv):
-        unavailable(9, "收益与未来波动的有效配对不足或方差为零。")
+    leverage = group["dependence_uncertainty"].get("leverage_means")
+    if leverage is None:  # Older exports contain point estimates but no joint intervals.
+        leverage = leverage_mean_points(group["leverage"], config)
+    future = leverage["absolute"]["future"]
+    if future["lower"] is None:
+        c, label = "insufficient_data", "杠杆相关无法评估"
+        direction, alignment = "undetermined", "not_evaluated"
+        text = future["reason"] + "。"
+    elif future["upper"] < 0:
+        c, label = "supported", "经典负向杠杆相关有统计支持"
+        direction, alignment = "negative", "consistent"
+        text = "收益与未来绝对收益的平均相关区间完全低于零。"
+    elif future["lower"] > 0:
+        c, label = "opposite_direction", "反向杠杆相关有统计支持"
+        direction, alignment = "positive", "opposite"
+        text = "收益与未来绝对收益的平均相关区间完全高于零。"
     else:
-        add(9, "supported" if negative else "insufficient_data" if primary_policy and ev[0].get("computed_lags",0)==0 else "inconclusive", "负向关系有支持" if negative else "杠杆检验不可用" if primary_policy and ev[0].get("computed_lags",0)==0 else "杠杆效应证据不足",
-            (f"收益与未来绝对收益在 lag {', '.join(map(str, negative))} 检出负相关；平方收益作为对照。" if primary_policy else f"两种指标在 lag {negative} 均有支持。") if negative else ("主要检验未检出负向关系。" if ev[0].get('complete') else "主要检验覆盖不足，保留相关点估计。"),
-            [metric("收益与下期绝对收益", lv[0]), metric("收益与下期平方收益", lv[1])],
-            level="interval" if negative else "descriptive", evidence={"absolute":ev[0], "squared":ev[1], "primary_proxy":"absolute" if primary_policy else "both"})
-
-    if primary_policy and rows['9']['evidence_level']!='unavailable':
-        positive=ev[0]['positive_lags']
-        rows['9'].update(direction='mixed' if negative and positive else 'negative' if negative else 'positive' if positive else 'undetermined',
-                         classical_alignment='mixed' if negative and positive else 'consistent' if negative else 'opposite' if positive else 'inconclusive')
-        if positive:
-            rows['9'].update(conclusion='mixed' if negative else 'opposite_direction',
-                label='方向随滞后变化' if negative else '反向杠杆相关有支持', evidence_level='interval',evidence_label=LEVELS['interval'],
-                summary=f"收益与未来绝对收益：正相关 lag {positive}；负相关 lag {negative}。平方收益另作对照。")
+        c, label = "inconclusive", "杠杆相关方向证据不足"
+        direction, alignment = "undetermined", "inconclusive"
+        text = "收益与未来绝对收益的平均相关区间包含零。"
+    metrics = []
+    for proxy, title in (("absolute", "未来绝对收益平均相关"), ("squared", "未来平方收益平均相关")):
+        mean = leverage[proxy]["future"]
+        metrics.append(dict(metric(title, mean["estimate"]), lower=mean["lower"], upper=mean["upper"]))
+    diff = leverage["absolute"]["difference"]
+    asymmetry = ("unavailable" if diff["lower"] is None else "negative" if diff["upper"] < 0
+                 else "positive" if diff["lower"] > 0 else "inconclusive")
+    add(9, c, label, text, metrics, level="unavailable" if future["lower"] is None else "interval",
+        evidence=leverage)
+    rows["9"].update(rule_id="sf9.mean-correlation.v1", direction=direction, classical_alignment=alignment,
+                     time_asymmetry=asymmetry, inference_status=future["status"], inference_reason=future["reason"])
 
     vol = group["volume_volatility"]
     if vol["status"] != "computed":
@@ -452,10 +463,10 @@ def assess(group, config):
         rows[key]['computation_status']=status
     # Put the actual supporting lags beside the verdict, rather than letting a
     # lag-1 display value appear to be the evidence for a multi-lag conclusion.
-    for i, supporting in [(1, selected), (9, negative), (11, sorted(neg + pos) if row.get("difference") is not None else [])]:
+    for i, supporting in [(1, selected), (11, sorted(neg + pos) if row.get("difference") is not None else [])]:
         rows[str(i)]["scope_note"] = "区间支持的 lag：" + ", ".join(map(str, supporting)) if supporting else ""
     for i,e in [('1',lag_evidence(group,config,'acf','return')),
-                ('3',rows['3'].get('evidence',{})), ('9',rows['9'].get('evidence',{}).get('absolute',{})),
+                ('3',rows['3'].get('evidence',{})),
                 ('11',rows['11'].get('evidence',{}))]:
         rows[i]['inference_status']=e.get('inference_status','computed' if e.get('complete') else 'unavailable')
         if e.get('inference_status')=='unavailable':

@@ -11,7 +11,7 @@ def direct_pairs(segments, lag, proxy):
     xs, ys = [], []
     for a in segments:
         for t in range(len(a)):
-            if 0 <= t+lag < len(a) and np.isfinite(a[t]) and np.isfinite(a[t+lag]):
+            if 0 <= t+lag < len(a) and np.isfinite(a[min(t,t+lag):max(t,t+lag)+1]).all():
                 xs.append(a[t])
                 ys.append(abs(a[t+lag]) if proxy == "absolute" else a[t+lag]**2)
     return np.array(xs), np.array(ys)
@@ -76,7 +76,7 @@ def test_missing_short_constant_and_pairwise_zero_variance():
     assert lagged_volatility_correlation([[-1, 1]*20])["status"] == "zero_variance"
     result = lagged_volatility_correlation([[1., 2., np.nan, 3.]], 2, 3)
     assert result["values"] == [None, None, result["values"][2], None, None]
-    assert result["pair_counts"] == [1, 1, 3, 1, 1]
+    assert result["pair_counts"] == [0, 1, 3, 1, 0]
     with pytest.raises(ValueError):
         lagged_volatility_correlation([[1, np.inf]])
     # At k=1 only constant x/y pairs survive, despite nonconstant full data.

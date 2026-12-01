@@ -87,9 +87,11 @@ def test_estimates_match_existing_acf_and_signed_leverage_with_gaps():
         reference=autocorrelation(arrays,lag,2)
         assert e==pytest.approx(reference['values'][lag]) and n==reference['pair_counts'][lag]
     for proxy,transform in [('absolute',np.abs),('squared',np.square)]:
+        from financial_stylized_facts.dependence import leverage_runs
+        runs = leverage_runs(arrays)
         ref=lagged_volatility_correlation(arrays,10,2,proxy)
         for lag in [-10,-1,1,10]:
-            e,_,n=pearson_influence(arrays,[transform(x) for x in arrays],lag)
+            e,_,n=pearson_influence(runs,[transform(x) for x in runs],lag)
             idx=ref['lags'].index(lag)
             assert e==pytest.approx(ref['values'][idx],abs=1e-13) and n==ref['pair_counts'][idx]
 

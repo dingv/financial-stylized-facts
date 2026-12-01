@@ -7,6 +7,12 @@ from .statistics import autocorrelation
 from .long_memory import long_memory_diagnostics
 
 
+def leverage_runs(segments):
+    """Keep only contiguous finite observations within each original session."""
+    from .aggregation_trend import _runs
+    return [segments[i][start:end] for i, start, end in _runs(segments)]
+
+
 def lagged_volatility_correlation(segments, max_lag=30, min_pairs=20, proxy="squared"):
     """Pairwise Pearson corr(r[t], proxy(r[t+k])); k>0 means future volatility.
 
@@ -27,12 +33,13 @@ def lagged_volatility_correlation(segments, max_lag=30, min_pairs=20, proxy="squ
               "uncertainty": {"status": "not_implemented"}}
     if n < 2:
         return result
+    limit = min(max_lag, max(len(a) for a in arrays)-1)
+    arrays = leverage_runs(arrays)
     scale = max(float(np.max(abs(a))) for a in valid if len(a)) or 1.
     arrays = [a/scale for a in arrays]
     transform = np.abs if proxy == "absolute" else np.square
     mean_x = sum(float(np.nansum(a)) for a in arrays)/n
     mean_y = sum(float(np.nansum(transform(a))) for a in arrays)/n
-    limit = min(max_lag, max(len(a) for a in arrays)-1)
     lags = np.arange(-limit, limit+1)
     counts = np.zeros(len(lags), dtype=np.int64)
     moments = np.zeros((5, len(lags)))
