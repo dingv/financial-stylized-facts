@@ -1,3 +1,4 @@
+{% from "fact_guidance.html" import fact_guidance %}
 {% macro cell(t) %}{% if t.k is not none %}{{ "%.2f"|format(t.k) }}（{{ t.n }}）{% else %}{{ t.reason }}{% endif %}{% endmacro %}
 {% macro status_badge(a) -%}
 <span class="badge conclusion-{{ a.conclusion }}">{{ a.label }}</span>
@@ -14,6 +15,7 @@ p{margin:8px 0 12px}a{color:var(--blue);text-underline-offset:3px}.muted,small{c
 select{font:inherit;padding:8px 12px;border:1px solid #b7c6d5;border-radius:7px;background:white;max-width:100%}
 .card{margin:20px 0;padding:25px 28px;background:white;border:1px solid var(--line);border-radius:12px;scroll-margin-top:20px}img{display:block;width:100%;height:auto;margin-top:16px}
 .metrics{display:flex;flex-wrap:wrap;gap:14px;margin:16px 0}.metric{flex:1;min-width:160px;padding:12px 16px;background:#f1f5f9;border-radius:8px}.value{font-size:23px;font-weight:650;overflow-wrap:anywhere}
+.fact-guidance{margin:0 0 12px}.fact-guidance p{margin:0 0 4px}.fact-guidance p:last-child{margin-bottom:0}.fact-guidance .chart-guide{font-size:14px;color:var(--muted)}
 .finding{font-size:16px;line-height:1.85}.badge{display:inline-block;padding:3px 9px;border-radius:5px;background:#edf2f7;font-size:12px;color:#455970;white-space:nowrap}
 .notice{border-left:3px solid #c79d50;padding:7px 12px;background:#fff9ed;margin:10px 0;font-size:14px}.path[hidden]{display:none}.table-wrap{overflow:auto}
 table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:12px;color:var(--muted);font-weight:600}td:first-child{min-width:150px}td:nth-child(2){min-width:160px}.key{color:var(--muted);font-size:13px}.caption{font-size:13px;color:var(--muted)}footer{margin-top:32px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
@@ -37,11 +39,13 @@ table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;p
 <div class="metrics"><div class="metric"><small>有效收益数</small><div class="value">{{ g.distribution.n }}</div></div><div class="metric"><small>收益标准差</small><div class="value">{{ g.distribution.std|number }}</div></div><div class="metric"><small>超额峰度</small><div class="value">{{ g.distribution.excess_kurtosis|number }}</div></div></div>
 <section class="card"><h2>评估总览</h2><div class="table-wrap"><table><thead><tr><th>Stylized fact</th><th>本路径结论</th><th>关键结果</th></tr></thead><tbody>
 {% for n, a in g.assessment.by_fact.items() %}<tr><td><a href="#{{ g.id }}-fact-{{ n }}">{{ n }}. {{ a.name }}</a></td><td>{{ status_badge(a) }}{% if a.classical_alignment_label is defined %}<br><span class="key">{{ a.classical_alignment_label }}</span>{% endif %}{% if a.scope_note %}<br><span class="key">{{ a.scope_note }}</span>{% endif %}<br><span class="key">{{ a.evidence_label }}</span></td><td>{% if a.metrics %}{% for m in a.metrics %}<span class="key">{{ m.label }}</span> {{ m.value|number }}{{ m.unit }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% else %}{{ a.summary }}{% endif %}</td></tr>{% endfor %}
-</tbody></table></div><p class="caption">区间、模拟参照检验与模型比较分别标注。指标含义和判读规则见<a href="https://github.com/dingv/financial-stylized-facts/blob/main/docs/learning-guide.md">通用教学文档</a>。</p></section>
+</tbody></table></div><p class="caption">各项说明介绍经典经验规律和读图方法，本路径结论反映当前数据的实际证据。经验规律会随资产、市场和时间尺度而异。指标含义和判读规则见<a href="https://github.com/dingv/financial-stylized-facts/blob/main/docs/learning-guide.md">通用教学文档</a>。</p></section>
 {% for warning in g.warnings %}<div class="notice">{{ warning }}</div>{% endfor %}
 <section class="card"><h2>价格与收益</h2><img src="{{ g.images.timeline }}" alt="{{ g.asset_id }} {{ g.path_id }} 价格和收益时间序列"><p class="caption">上：价格。下：{{ clock_label }} 对数收益。</p></section>
 {% for n, a in g.assessment.by_fact.items() %}<section class="card" id="{{ g.id }}-fact-{{ n }}">
-<h2>{{ n }}. {{ a.name }}</h2>{{ status_badge(a) }} <span class="key">{{ a.evidence_label }}</span>
+<h2>{{ n }}. {{ a.name }}</h2>
+{{ fact_guidance(n) }}
+{{ status_badge(a) }} <span class="key">{{ a.evidence_label }}</span>
 <p class="finding">{{ a.summary }}</p>
 {% if a.stability_summary %}<p class="caption">{{ a.stability_summary }}</p>{% endif %}
 {% if a.classical_alignment_label is defined %}<p><strong>{{ a.classical_alignment_label }}</strong></p>{% endif %}
@@ -77,7 +81,7 @@ table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;p
 <p>超额峰度：原始 {{ s.raw_distribution.excess_kurtosis|number }} → 标准化残差 {{ s.residual_distribution.excess_kurtosis|number }}。</p>
 {% if s.reference_test is defined and s.reference_test.status == 'computed' %}<p>高斯 GARCH 参照校正 p = {{ s.reference_test.family_adjusted_tail_p|number }}；成功重拟合 {{ s.reference_test.completed_reps }}/{{ s.reference_test.reps }} 次。</p><div class="table-wrap"><table><tr><th>残差指标</th><th>观测值</th><th>高斯参照 95% 范围</th><th>单项 p</th></tr>{% for t in s.reference_test.tests[:2] %}<tr><td>{{ '超额峰度' if t.metric == 'excess_kurtosis' else '超过 3σ 的比例' }}</td><td>{{ t.estimate|number }}</td><td>{{ t.null_lower|number }} — {{ t.null_upper|number }}</td><td>{{ t.p_value|number }}</td></tr>{% endfor %}</table></div>{% elif s.reference_test is defined %}<p class="caption">{{ s.reference_test.reason }}</p>{% endif %}
 <img src="{{ g.images[s.figure_key] }}" alt="{{ g.asset_id }} {{ g.path_id }} 第 {{ s.segment }} 段 GARCH 前后分布与平方收益 ACF">
-<h3>同一评估期的尾指数</h3><table><tr><th>{{ s.n_evaluated }} 条收益</th><th>下跌尾 k（样本数）</th><th>上涨尾 k（样本数）</th></tr>{% for field,label in [('raw','调整前'),('standardized_residual','GARCH 调整后')] %}<tr><td>{{ label }}</td><td>{{ cell(s.pareto[field].loss) }}</td><td>{{ cell(s.pareto[field].gain) }}</td></tr>{% endfor %}</table>{% set before = s.pareto.raw %}{% set after = s.pareto.standardized_residual %}{% if before.loss.k is not none and before.gain.k is not none and after.loss.k is not none and after.gain.k is not none %}<p>{% if after.loss.k > before.loss.k and after.gain.k > before.gain.k %}调整后两侧尾指数均上升，拟合尾部变薄。{% elif after.loss.k < before.loss.k and after.gain.k < before.gain.k %}调整后两侧尾指数均下降，拟合尾部变厚。{% else %}调整后两侧尾指数的变化方向不一致。{% endif %}</p>{% endif %}{% endif %}{% endfor %}
+<h3>同一评估期的尾指数</h3><div class="table-wrap"><table><tr><th>{{ s.n_evaluated }} 条收益</th><th>下跌尾 k（样本数）</th><th>上涨尾 k（样本数）</th></tr>{% for field,label in [('raw','调整前'),('standardized_residual','GARCH 调整后')] %}<tr><td>{{ label }}</td><td>{{ cell(s.pareto[field].loss) }}</td><td>{{ cell(s.pareto[field].gain) }}</td></tr>{% endfor %}</table></div>{% set before = s.pareto.raw %}{% set after = s.pareto.standardized_residual %}{% if before.loss.k is not none and before.gain.k is not none and after.loss.k is not none and after.gain.k is not none %}<p>{% if after.loss.k > before.loss.k and after.gain.k > before.gain.k %}调整后两侧尾指数均上升，拟合尾部变薄。{% elif after.loss.k < before.loss.k and after.gain.k < before.gain.k %}调整后两侧尾指数均下降，拟合尾部变厚。{% else %}调整后两侧尾指数的变化方向不一致。{% endif %}</p>{% endif %}{% endif %}{% endfor %}
 {% elif n == '8' %}{% set vp = g.volatility_persistence %}{% set primary = vp.loglog_decay %}
 {% if g.images.absolute_decay is defined %}<img src="{{ g.images.absolute_decay }}" alt="绝对收益自相关、原尺度幂律拟合与经典衰减参考线"><p class="caption">阴影为可计算的逐点 {{ "%g"|format(100*config.confidence_level) }}% MBB 区间。两条经典参考线共用 lag 5 的拟合幅度。远端整体区间用 {{ primary.far_mean.ci_method|upper }}；β 区间以幂律模型为条件，强长记忆下可能偏窄。{% if primary.far_mean.reason %}远端区间：{{ primary.far_mean.reason }}。{% endif %}{% if primary.beta_interval.reason %}β 区间：{{ primary.beta_interval.reason }}。{% endif %}</p>{% endif %}
 <details><summary>补充结果：衰减模型比较与分段持续性</summary>

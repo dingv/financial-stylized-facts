@@ -58,6 +58,7 @@ def test_end_to_end_reports_are_separate_and_safe(tmp_path):
     assert len(pd.read_csv(out / "summary.csv")) == 2
     assessments = pd.read_csv(out / "assessment.csv", keep_default_na=False)
     assert len(assessments) == 22
+    guidance_by_fact = {}
     for index, g in enumerate(result["groups"]):
         assert len(g["assessment"]["by_fact"]) == 11
         for a in g["assessment"]["by_fact"].values():
@@ -66,6 +67,15 @@ def test_end_to_end_reports_are_separate_and_safe(tmp_path):
             overview = text.split(f'href="#{anchor}"', 1)[1].split("</tr>", 1)[0]
             detail = text.split(f'id="{anchor}"', 1)[1].split("</section>", 1)[0]
             assert badge in overview and badge in detail
+            assert "现象描述" not in overview and "图表解读" not in overview
+            start = detail.index('<div class="fact-guidance">')
+            end = detail.index("</div>", start)
+            guidance = detail[start:end]
+            assert detail.index("</h2>") < start < end < detail.index(badge)
+            assert guidance.count("现象描述") == guidance.count("图表解读") == 1
+            assert guidance.index("现象描述") < guidance.index("图表解读")
+            assert "<details" not in detail[:end]
+            assert guidance_by_fact.setdefault(a["fact_id"], guidance) == guidance
             row = assessments[(assessments.path_id == g["path_id"]) & (assessments.fact_id == a["fact_id"])].iloc[0]
             assert row.conclusion == a["conclusion"]
             assert json.loads(row.metrics) == a["metrics"]
@@ -75,6 +85,7 @@ def test_end_to_end_reports_are_separate_and_safe(tmp_path):
                 for key in ['asymmetry_evidence','direction','classical_alignment','directional_basis']:
                     assert row[key] == a[key]
                 assert a['classical_alignment_label'] in text
+    assert len(set(guidance_by_fact.values())) == 11
     assert all(a["conclusion"] != "supported" for a in result["groups"][0]["assessment"]["by_fact"].values())
     observations = pd.read_csv(out/"observations.csv")
     assert len(observations) == 22
