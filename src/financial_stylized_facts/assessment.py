@@ -146,34 +146,41 @@ def assess(group, config):
 
     acf = group["acf"]
     r = at_lag(acf["return"], 1)
-    ev = lag_evidence(group, config, "acf", "return")
     (first, last), strategy = config.resolve_sf1_lag_range()
     label_range = f"{first}–{last}"
     ranges = {key: absolute_acf_summary(acf["return"], start, end)
               for key, start, end in (("1–10", 1, 10), ("2–10", 2, 10), ("11–30", 11, 30))}
     main = ranges.get(label_range) or absolute_acf_summary(acf["return"], first, last)
     mean, maximum = main["mean_absolute_acf"], main["max_absolute_acf"]
-    later = ranges["2–10"]["mean_absolute_acf"]
-    if r is None:
-        text = "第一阶收益自相关不可计算。"
-    elif r == 0:
-        text = "第一阶收益自相关点估计为零。"
-    else:
-        text = f"第一阶收益自相关点估计为{'负' if r < 0 else '正'}。"
+    weak, clear = config.sf1_weak_threshold, config.sf1_clear_threshold
     if mean is None:
-        text += f"主要范围 lag {label_range} 有不可计算的 ACF，整体强度无法完整评估。"
-    elif r is not None and later is not None:
-        relation = "低于" if later < abs(r) else "高于" if later > abs(r) else "等于"
-        text += f"lag 2–10 的平均绝对自相关（{number(later)}）{relation}第一阶的绝对值。"
-    add(1, "descriptive" if mean is not None else "insufficient_data",
-        "相关强度的描述性结果" if mean is not None else "主要范围无法评估", text,
+        conclusion, label = "insufficient_data", "主要范围无法评估"
+        text = f"主要范围 lag {label_range} 有不可计算的 ACF，无法评估整体相关强度。"
+    else:
+        if mean <= weak:
+            conclusion, label = "weak_linear_dependence", "收益线性相关较弱"
+            comparison = f"不超过弱相关参考阈值 {weak:g}"
+        elif mean <= clear:
+            conclusion, label = "some_linear_dependence", "存在一定线性相关"
+            comparison = f"高于 {weak:g} 且不超过 {clear:g}"
+        else:
+            conclusion, label = "clear_linear_dependence", "线性相关较明显"
+            comparison = f"高于明显相关参考阈值 {clear:g}"
+        value = f"{mean:.5g}"
+        if any(float(value) == threshold and mean != threshold for threshold in (weak, clear)):
+            value = str(mean)
+        span = f"前 {last} 个滞后" if first == 1 else f"lag {label_range}"
+        text = f"{span}的平均绝对自相关为 {value}，{comparison}，{label}。"
+    add(1, conclusion, label, text,
         [metric("收益 ACF(1)", r), metric(f"MAACF（lag {label_range}）", mean),
          metric(f"最大绝对 ACF（lag {label_range}）", maximum)],
         level="descriptive" if mean is not None else "unavailable",
-        evidence={**ev, "acf1": r, "requested_lag_range": config.sf1_lag_range,
-                  "range_strategy": strategy, "primary_strength": main, "strength_by_range": ranges})
-    rows["1"].update(rule_id="sf1.maacf.v1", computation_status=main["status"],
-                     local_inference_status=ev.get("inference_status", "computed" if ev["complete"] else "unavailable"))
+        evidence={"acf1": r, "requested_lag_range": config.sf1_lag_range,
+                  "range_strategy": strategy, "primary_strength": main, "strength_by_range": ranges,
+                  "thresholds": {"weak": weak, "clear": clear}})
+    rows["1"].update(rule_id="sf1.maacf.v2", computation_status=main["status"])
+    if mean is not None:
+        rows["1"]["evidence_label"] = "描述性证据"
 
     d = group["distribution"]
     k, tail = d["excess_kurtosis"], d["tail_counts"].get("3", {}).get("probability")

@@ -230,7 +230,8 @@ def test_conditional_report_exports_aligned_residuals(tmp_path):
     assert result["groups"][0]["first_passage"]["full_horizon_starts"] == 681
     assert "达到相同涨跌幅" in text and "<details><summary>补充结果：衰减模型比较与分段持续性" in text
     dependence = pd.read_csv(out/"dependence_intervals.csv")
-    assert len(dependence) == 240
+    assert len(dependence) == 210
+    assert "return" not in set(dependence.proxy)
     computed = dependence[dependence.status == "computed"]
     assert set(computed.family) == {"acf", "leverage", "timescale"}
     assert (computed.familywise_lower <= computed.lower).all()
@@ -247,12 +248,18 @@ def test_conditional_report_exports_aligned_residuals(tmp_path):
             expected = g["timescale_asymmetry"]["differences"][row.lag-1]["difference"]
         assert row.estimate == pytest.approx(expected, abs=1e-12)
         assert row.lag_seconds == row.lag*(120 if row.family == "timescale" else 60)
-    assert "Holm" in text and "ACF 尚未提供置信区间" not in text
+    card1 = text.split('id="g0000-fact-1">', 1)[1].split("</section>", 1)[0]
+    assert "Holm" not in card1 and "检出非零相关" not in card1
+    assert "描述性效应大小标准" in card1 and "ACF 尚未提供置信区间" not in text
     primary=pd.read_csv(out/"primary_dependence_intervals.csv")
     assert len(primary)==80
-    assert set(primary.adjustment)=={'holm'}
-    assert set(primary.planned_family_size)=={10}
-    assert primary.loc[primary.status=='computed','adjusted_p'].between(0,1).all()
+    displayed = primary[primary.proxy == "return"]
+    tested = primary[primary.proxy != "return"]
+    assert len(displayed) == 10 and set(displayed.role) == {"pointwise_display"}
+    assert displayed[["p_value", "adjustment", "adjusted_p", "reject"]].isna().all().all()
+    assert displayed.loc[displayed.status == "computed", "lower"].notna().any()
+    assert set(tested.adjustment) == {"holm"} and set(tested.planned_family_size) == {10}
+    assert tested.loc[tested.status == "computed", "adjusted_p"].between(0,1).all()
 
     assert g["leverage"]["squared"]["uncertainty"]["reference"] == "group.dependence_uncertainty"
     assert g["timescale_asymmetry"]["uncertainty"]["family"] == "timescale"
@@ -275,10 +282,11 @@ def test_report_badge_palette_tracks_conclusions():
 
     template = (Path(report.__file__).parent / "templates" / "report.html").read_text()
     palette = {
-        "#e4f2ed": ["supported"],
+        "#e4f2ed": ["supported", "weak_linear_dependence"],
         "#eaf5df": ["indicative"],
         "#e5e7eb": ["descriptive", "inconclusive", "not_detected"],
-        "#ffead3": ["mixed", "opposite_direction", "correlation_detected"],
+        "#ffead3": ["mixed", "opposite_direction", "correlation_detected", "some_linear_dependence"],
+        "#fce4e4": ["clear_linear_dependence"],
         "#f2f3f4": ["insufficient_data", "disabled", "not_applicable"],
     }
     rules = re.findall(r"([^{}]+)\{background:(#[0-9a-f]{6});color:", template)

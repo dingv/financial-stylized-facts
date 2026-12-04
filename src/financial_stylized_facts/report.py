@@ -71,8 +71,10 @@ def _align_inference(inference, acfs, diagnostics):
         expected = values.get(row["lag"])
         if expected is None:
             row.update(estimate=None, status="not_computable", reason="对应报告点估计不可计算；不对缺失点另作推断",
-                       standard_error=None, lower=None, upper=None, familywise_lower=None, familywise_upper=None,
-                       p_value=None, adjusted_p=None, reject=False)
+                       standard_error=None, lower=None, upper=None)
+            if row.get("role") != "pointwise_display":
+                row.update(familywise_lower=None, familywise_upper=None,
+                           p_value=None, adjusted_p=None, reject=False)
         elif row["estimate"] is not None and not np.isclose(row["estimate"],expected,rtol=1e-7,atol=1e-9):
             raise ValueError("区间与报告点估计不一致，停止生成推断报告")
     status_rows = inference.get("primary_rows", []) if inference.get("primary_method","").endswith(("_wald_holm","_wald_bonferroni")) else inference["rows"]
@@ -787,7 +789,7 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
         "provenance": {"input_sha256": input_hash, "input_name": input_path.name, "input_rows": len(prices),
                        "package_version": __version__, "python": platform.python_version(),
                        "dependencies": {p: version(p) for p in ["numpy", "pandas", "scipy", "matplotlib", "jinja2"]}},
-        "coverage": [{"fact_id": i, "name": name, "status": "descriptive_strength_and_local_intervals" if i==1 else "absolute_return_loglog_decay" if i==8 else "randomization_test" if i==5 else "parametric_bootstrap_test" if i==7 else "descriptive_and_interval_assessment"} for i, name in enumerate(FACT_NAMES, 1)],
+        "coverage": [{"fact_id": i, "name": name, "status": "descriptive_strength_and_display_intervals" if i==1 else "absolute_return_loglog_decay" if i==8 else "randomization_test" if i==5 else "parametric_bootstrap_test" if i==7 else "descriptive_and_interval_assessment"} for i, name in enumerate(FACT_NAMES, 1)],
         "groups": [],
     }
     source = Path(__file__).parent

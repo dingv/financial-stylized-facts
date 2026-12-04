@@ -49,6 +49,10 @@ def test_primary_correction_uses_selected_se(method):
         assert row["status"]=="computed" and row["ci_method"]==method
         point,se = row["estimate"],row["standard_error"]
         assert row["lower"] == pytest.approx(point - norm.ppf(.95)*se)
+        if row["role"] == "pointwise_display":
+            assert row["proxy"] == "return"
+            assert not set(row).intersection({"p_value", "adjusted_p", "reject"})
+            continue
         p = 2*norm.sf(abs(point/se))
         assert row["p_value"] == pytest.approx(p)
         assert row["adjusted_p"] == pytest.approx(min(1,2*p))

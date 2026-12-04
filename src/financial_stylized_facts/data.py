@@ -73,6 +73,8 @@ class AnalysisConfig:
     lag_adjustment: str = "holm"
     ci_sensitivity: bool = False
     sf1_lag_range: tuple[int, int] | str = "auto"
+    sf1_weak_threshold: float = .05
+    sf1_clear_threshold: float = .10
 
     @property
     def include_hac_sensitivity(self):
@@ -225,6 +227,10 @@ class AnalysisConfig:
             raise ValueError("session_policy 必须是 date 或 continuous")
         if self.max_lag < 1 or self.max_lag > 2000:
             raise ValueError("max_lag 必须在 1–2000 之间")
+        thresholds = self.sf1_weak_threshold, self.sf1_clear_threshold
+        if any(isinstance(v, bool) or not isinstance(v, Real) or not np.isfinite(v) for v in thresholds) or not (
+                0 <= self.sf1_weak_threshold < self.sf1_clear_threshold <= 1):
+            raise ValueError("SF1 阈值须满足 0 ≤ sf1_weak_threshold < sf1_clear_threshold ≤ 1")
         sf1_range = self.sf1_lag_range
         if sf1_range != "auto" and (
                 not isinstance(sf1_range, (tuple, list)) or len(sf1_range) != 2

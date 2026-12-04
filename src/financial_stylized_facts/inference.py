@@ -44,7 +44,7 @@ def score_block_se(scores, masks, block, reps, method, seed):
     return float(totals.std(ddof=1))
 
 
-def primary_interval(estimate, scores, pairs, *, family, proxy, lag, config, bounds=(-1., 1.), masks=None):
+def primary_interval(estimate, scores, pairs, *, family, proxy, lag, config, bounds=(-1., 1.), masks=None, test_null=True):
     method = config.correlation_method
     bandwidth = automatic_bandwidth(pairs, lag) if config.hac_bandwidth == "auto" else config.hac_bandwidth
     if method == "hac":
@@ -75,10 +75,14 @@ def primary_interval(estimate, scores, pairs, *, family, proxy, lag, config, bou
                            lower=max(bounds[0], estimate-margin), upper=min(bounds[1], estimate+margin))
             else:
                 row["reason"] = "区块重采样方差退化"
-    row.update(role='primary', ci_method=method, confidence_level=config.confidence_level,
-               p_value=None, adjusted_p=None, reject=False, null_value=0., pivot="two_sided_wald")
-    if row['status'] == 'computed':
-        row['p_value'] = float(2*norm.sf(abs(estimate/row['standard_error'])))
+    row.update(role="primary" if test_null else "pointwise_display", ci_method=method,
+               confidence_level=config.confidence_level, pivot="two_sided_wald")
+    if test_null:
+        row.update(p_value=None, adjusted_p=None, reject=False, null_value=0.)
+        if row["status"] == "computed":
+            row["p_value"] = float(2*norm.sf(abs(estimate/row["standard_error"])))
+    else:
+        del row["familywise_lower"], row["familywise_upper"]
     return row
 
 
@@ -375,7 +379,7 @@ def dependence_uncertainty(sampled, config, acfs=None, leverage=None):
     # Rescaling once before powers avoids overflow without changing correlations.
     arrays = _scaled(arrays)
     masks = [np.isfinite(a) for a in arrays]
-    rows, primary = [], []
+    rows, primary, return_intervals = [], [], []
     for proxy,transform in [("return",lambda x:x),("absolute_return",np.abs),("squared_return",np.square)]:
         series = [transform(a) for a in arrays]
         mean = means.get(proxy)
@@ -384,9 +388,13 @@ def dependence_uncertainty(sampled, config, acfs=None, leverage=None):
             estimate,scores,pairs = acf_influence(series,lag)
             for total, score in zip(joint, scores):
                 total += score
-            if config.include_hac_sensitivity:
-                rows.extend(interval_rows(estimate,scores,pairs,family="acf",proxy=proxy,lag=lag,config=config))
-            primary.append(primary_interval(estimate,scores,pairs,family="acf",proxy=proxy,lag=lag,config=config,masks=masks))
+            if proxy == "return":
+                return_intervals.append(primary_interval(estimate, scores, pairs, family="acf", proxy=proxy,
+                                                         lag=lag, config=config, masks=masks, test_null=False))
+            else:
+                if config.include_hac_sensitivity:
+                    rows.extend(interval_rows(estimate,scores,pairs,family="acf",proxy=proxy,lag=lag,config=config))
+                primary.append(primary_interval(estimate,scores,pairs,family="acf",proxy=proxy,lag=lag,config=config,masks=masks))
         if joint:
             joint_mean_interval(mean, joint, masks, config)
     runs = leverage_runs(arrays)
@@ -412,7 +420,9 @@ def dependence_uncertainty(sampled, config, acfs=None, leverage=None):
         if config.include_hac_sensitivity:
             rows.extend(interval_rows(estimate,scores,min(nf,nr),family="timescale",proxy="difference",lag=lag,config=config,bounds=(-2.,2.)))
         primary.append(primary_interval(estimate,scores,min(nf,nr),family="timescale",proxy="difference",lag=lag,config=config,bounds=(-2.,2.),masks=[np.isfinite(a) for a in coarse]))
-    m = len(rows)
+    # Keep the historical Bonferroni divisor for the remaining sensitivity rows.
+    reserved = limit*len(config.hac_bandwidths) if config.include_hac_sensitivity else 0
+    m = len(rows) + reserved
     critical = float(norm.isf((1-config.confidence_level)/(2*m))) if m else None
     for row in rows:
         if row["status"] == "computed":
@@ -422,7 +432,8 @@ def dependence_uncertainty(sampled, config, acfs=None, leverage=None):
                        familywise_upper=float(min(bound,row["estimate"]+margin)))
     status_rows = rows if config.ci_method == "auto" and config.hac_bandwidth == "auto" else primary
     available = sum(r["status"]=="computed" for r in status_rows)
-    result.update(rows=rows,primary_rows=finalize_primary(primary, config.lag_adjustment),family_size=m,familywise_critical_value=critical,
+    result.update(rows=rows,primary_rows=return_intervals + finalize_primary(primary, config.lag_adjustment),
+                  family_size=m,familywise_reserved_slots=reserved,familywise_critical_value=critical,
                   status="computed" if available==len(status_rows) and status_rows else "partially_computed" if available else "not_computable",
                   reason=None if available else "主要推断不可用；查看各行的样本、方差或资源限制原因")
     return result

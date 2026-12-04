@@ -129,7 +129,9 @@ def test_bandwidth_sensitivity_and_familywise_intervals_cover_all_planned_rows()
     c=AnalysisConfig(inference_max_lag=2,hac_bandwidths=(1,10,40),coarse_factor=2)
     r=dependence_uncertainty(sampled(np.r_[np.nan,rng.normal(size=600)]),c)
     assert r['status']=='partially_computed'
-    assert r['family_size']==2*8*3==len(r['rows'])
+    assert r['family_size'] == 2*8*3 == len(r['rows']) + r['familywise_reserved_slots']
+    assert r['familywise_reserved_slots'] == 6
+    assert all(row['proxy'] != 'return' for row in r['rows'])
     assert r['familywise_critical_value']==pytest.approx(norm.ppf(1-.05/(2*r['family_size'])))
     for row in r['rows']:
         if row['bandwidth']==40 or row['bandwidth']<abs(row['lag']):

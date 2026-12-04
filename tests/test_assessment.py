@@ -33,36 +33,39 @@ def boot(g, c, values):
     ]) for b in c.bootstrap_block_lengths]
 
 
-def test_sf1_local_significance_does_not_decide_strength():
+@pytest.mark.parametrize("values, conclusion", [
+    ([-.05, .05], "weak_linear_dependence"),
+    ([.05001, -.05001], "some_linear_dependence"),
+    ([.10, -.10], "some_linear_dependence"),
+    ([.10001, -.10001], "clear_linear_dependence"),
+    ([.04, None], "insufficient_data"),
+])
+def test_sf1_boundaries_and_missing_lag(values, conclusion):
     from dataclasses import replace
 
     g, c = example()
-    c = replace(c, sf1_lag_range=(1, 5))
-    hac(g, c, 'acf', 'return')
-    first = assess(g, c)['by_fact']['1']
-    assert first['conclusion'] == 'descriptive'
-    assert first['evidence']['positive_lags'] == []
-    for row in g['dependence_uncertainty']['rows']:
-        if row['lag'] == 1:
-            row['familywise_lower'] = .01
-    afterward = assess(g, c)['by_fact']['1']
-    assert afterward['evidence']['positive_lags'] == [1]
-    assert afterward['conclusion'] == first['conclusion']
-    assert afterward['metrics'] == first['metrics']
-    assert afterward['summary'] == first['summary']
+    c = replace(c, sf1_lag_range=(1, 2))
+    g["acf"]["return"]["values"][1:3] = values
+    row = assess(g, c)["by_fact"]["1"]
+    assert row["conclusion"] == conclusion
+    assert row["evidence_level"] == ("unavailable" if None in values else "descriptive")
+    assert "positive_lags" not in row["evidence"] and "local_inference_status" not in row
 
 
-def test_sf1_auxiliary_bandwidth_does_not_select_a_local_result():
+def test_sf1_uses_only_primary_maacf_with_explicit_range_and_thresholds():
     from dataclasses import replace
 
     g, c = example()
-    c = replace(c, sf1_lag_range=(1, 5))
-    hac(g, c, 'acf', 'return')
-    g['dependence_uncertainty']['rows'][0]['familywise_lower'] = .01
-    result = assess(g, c)['by_fact']['1']
-    assert result['conclusion'] == 'descriptive'
-    assert result['evidence']['positive_lags'] == []
-    assert result['evidence']['sensitive_lags'] == [1]
+    c = replace(c, sf1_lag_range=(2, 3), sf1_weak_threshold=.02, sf1_clear_threshold=.04)
+    g["acf"]["return"]["values"][1:4] = [-.8, .028, -.032]
+    hac(g, c, 'acf', 'return', lower=.1, upper=.3)
+    row = assess(g, c)["by_fact"]["1"]
+    assert row["conclusion"] == "some_linear_dependence"
+    assert row["metrics"][1]["value"] == pytest.approx(.03)
+    assert row["metrics"][2]["value"] == .032
+    assert row["evidence"]["thresholds"] == {"weak": .02, "clear": .04}
+    g["dependence_uncertainty"]["rows"].clear()
+    assert assess(g, c)["by_fact"]["1"] == row
 
 
 @pytest.mark.parametrize("estimate,lower,upper,expected", [
