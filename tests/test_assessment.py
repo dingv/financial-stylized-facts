@@ -33,29 +33,36 @@ def boot(g, c, values):
     ]) for b in c.bootstrap_block_lengths]
 
 
-def test_nominal_significance_does_not_override_familywise_interval():
-    g,c = example(); hac(g,c,'acf','return')
-    a = assess(g,c)['by_fact']['1']
-    assert a['conclusion'] == 'not_detected'
-    assert '不能' in a['summary'] and '独立' in a['summary']
-    # Exact zero is included, not excluded.
-    g['dependence_uncertainty']['rows'][0]['familywise_lower'] = 0
-    assert assess(g,c)['by_fact']['1']['conclusion'] == 'not_detected'
+def test_sf1_local_significance_does_not_decide_strength():
+    from dataclasses import replace
+
+    g, c = example()
+    c = replace(c, sf1_lag_range=(1, 5))
+    hac(g, c, 'acf', 'return')
+    first = assess(g, c)['by_fact']['1']
+    assert first['conclusion'] == 'descriptive'
+    assert first['evidence']['positive_lags'] == []
+    for row in g['dependence_uncertainty']['rows']:
+        if row['lag'] == 1:
+            row['familywise_lower'] = .01
+    afterward = assess(g, c)['by_fact']['1']
+    assert afterward['evidence']['positive_lags'] == [1]
+    assert afterward['conclusion'] == first['conclusion']
+    assert afterward['metrics'] == first['metrics']
+    assert afterward['summary'] == first['summary']
 
 
-def test_one_favourable_bandwidth_is_not_selected():
-    g,c = example(); hac(g,c,'acf','return')
+def test_sf1_auxiliary_bandwidth_does_not_select_a_local_result():
+    from dataclasses import replace
+
+    g, c = example()
+    c = replace(c, sf1_lag_range=(1, 5))
+    hac(g, c, 'acf', 'return')
     g['dependence_uncertainty']['rows'][0]['familywise_lower'] = .01
-    a = assess(g,c)['by_fact']['1']
-    assert a['conclusion'] == 'mixed'
-    assert lag_evidence(g,c,'acf','return')['positive_lags'] == []
-
-
-def test_missing_bandwidth_is_not_treated_as_non_rejection():
-    g,c = example(); hac(g,c,'acf','return')
-    g['dependence_uncertainty']['rows'].pop()
-    assert assess(g,c)['by_fact']['1']['conclusion'] == 'descriptive'
-    assert not lag_evidence(g,c,'acf','return')['complete']
+    result = assess(g, c)['by_fact']['1']
+    assert result['conclusion'] == 'descriptive'
+    assert result['evidence']['positive_lags'] == []
+    assert result['evidence']['sensitive_lags'] == [1]
 
 
 @pytest.mark.parametrize("estimate,lower,upper,expected", [
@@ -151,7 +158,7 @@ def test_time_scale_and_output_are_explicit_and_deterministic():
     g,c=example()
     a=assess(g,c)
     assert a == assess(g,c)
-    assert '1 分钟' in a['by_fact']['1']['summary']
+    assert a['by_fact']['1']['evidence']['range_strategy'] == 'include_first_lag'
     assert all(x['references'] and x['rule_id'] for x in a['by_fact'].values())
     assert a['by_fact']['7']['label'] == '未启用'
 

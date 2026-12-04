@@ -48,6 +48,9 @@ def main(argv=None):
     analyze.add_argument("--observation-unit", help="observations 模式必须声明，例如 trading-day")
     analyze.add_argument("--session-policy", choices=["date", "continuous"], default="date")
     analyze.add_argument("--max-lag", type=int, default=30)
+    analyze.add_argument("--sf1-lag-range", type=lambda s: s if s == "auto" else tuple(map(int, s.split(":"))),
+                         default=AnalysisConfig.sf1_lag_range, metavar="auto|START:END",
+                         help="SF1 平均绝对 ACF 的主要滞后范围（含两端）")
     analyze.add_argument("--min-pairs", type=int, default=20)
     analyze.add_argument("--max-grid-points", type=int, default=2_000_000)
     analyze.add_argument("--price-type", default="unspecified")

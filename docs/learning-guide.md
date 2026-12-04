@@ -33,7 +33,7 @@ r[t] = log(P[t] / P[t−1])
 
 例如，“有厚尾迹象”比“超额峰度为正”多检查了尾部计数；“厚尾指标有支持”还要求两项指标在所有配置块长下的区间方向一致。它描述的是本样本的有限阈值尾部；左右尾指数另表给出。
 
-“未检出线性相关”表示所检范围的区间包含零；要证明相关小于某个实际容忍范围，需要另设等效性判据。本库当前不把未拒绝零相关称为独立性证明。
+第 1 项用平均绝对自相关描述强度，零相关检验的结果在补充区。
 
 以下按 Cont 的顺序解释各项。实现中的精确公式见[统计方法](methods.md)，输入与参数见[使用指南](usage.md)。
 
@@ -50,7 +50,9 @@ ACF(k) = Σ[t=k+1..n] (r[t]−平均收益)(r[t−k]−平均收益)
 
 用 `[1, −1, 1, −1]` 举例，均值为 0，分母是 4，lag 1 的分子是 −3，因此 ACF(1)=−0.75。这里使用固定分母，和把三对观测另算 Pearson 相关的结果不同。ACF(0) 恒为 1，报告省略这一点。
 
-报告既给出 lag 1 的数值，也检查预先配置的早期滞后范围。一次相邻负相关可能来自买卖报价反跳；它不能自动推出长时间可预测性。
+MAACF 对每个 lag 先取绝对值再平均，例如 +0.10 和 −0.10 的 MAACF 为 0.10。报告同时给出该范围内的最大绝对 ACF，便于看到少数幅度较大的 lag。比较 ACF(1)、MAACF(2–10) 和 MAACF(11–30)，可以看出相关性集中在第一阶还是持续到后面。
+
+日频和分钟网格默认看 lag 1–10。秒级和逐笔数据默认看 2–10，并单独展示第一阶。样本很长时，幅度很小的相关也可能显著。第一阶负相关可以与买卖报价反跳一致，具体成因需要市场与价格口径方面的证据。独立收益的样本 MAACF 也常大于零，因此本项使用描述性结论。
 
 ## 2. 厚尾
 
@@ -194,7 +196,7 @@ for group in result["groups"]:
         print(group["asset_id"], fact["name"], fact["label"], fact["metrics"])
 ```
 
-`assessment.csv` 与 HTML 使用同一份结果。`conclusion` 表示具体结论，`evidence_level` 表示区间、模拟检验、模型比较、描述或不可评估，`computation_status` 表示底层计算状态，`inference_status` 单独记录主要推断是否完成，`rule_id` 标识规则版本。不要把所有 `supported` 加起来当作市场总分；例如第 1 项“检出相关”恰好指出与低线性相关事实的差异。
+`assessment.csv` 与 HTML 使用同一份结果。`conclusion` 表示具体结论，`evidence_level` 表示区间、模拟检验、模型比较、描述或不可评估，`computation_status` 表示底层计算状态，`inference_status` 单独记录主要推断是否完成，`rule_id` 标识规则版本。不要把所有 `supported` 加起来当作市场总分。
 
 第 3、11 项另提供 `asymmetry_evidence`（`supported/descriptive/not_detected/inconclusive/unavailable`）、`direction`、`classical_alignment`（`consistent/opposite/mixed/inconclusive/not_evaluated`）及 `directional_basis`。`not_detected` 指区间未检出，不等于证明对称。第 3 项的 `direction` 指逐尺度普通偏度区间支持的方向，证据强弱必须同时读取；第 11 项的方向基于 Mean D 的整体区间。各项规则标识见 `rule_id`。
 

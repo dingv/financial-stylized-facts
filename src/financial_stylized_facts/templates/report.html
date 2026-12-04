@@ -1,6 +1,6 @@
 {% macro cell(t) %}{% if t.k is not none %}{{ "%.2f"|format(t.k) }}（{{ t.n }}）{% else %}{{ t.reason }}{% endif %}{% endmacro %}
 {% macro status_badge(a) -%}
-<span class="badge conclusion-{{ a.conclusion }}"{% if a.fact_id == 1 %} data-fact="1"{% endif %}>{{ a.label }}</span>
+<span class="badge conclusion-{{ a.conclusion }}">{{ a.label }}</span>
 {%- endmacro %}
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -19,7 +19,7 @@ select{font:inherit;padding:8px 12px;border:1px solid #b7c6d5;border-radius:7px;
 table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:12px;color:var(--muted);font-weight:600}td:first-child{min-width:150px}td:nth-child(2){min-width:160px}.key{color:var(--muted);font-size:13px}.caption{font-size:13px;color:var(--muted)}footer{margin-top:32px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 @media(max-width:650px){main{padding:0 12px;margin:16px auto}.card{padding:18px 14px}h1{font-size:25px}.metric{min-width:130px}table{font-size:13px}}
 @media print{body{background:white}.path[hidden]{display:block}.toolbar{display:none}.card{break-inside:avoid}main{max-width:none}}
-.badge.conclusion-not_detected[data-fact="1"],.badge.conclusion-supported{background:#e4f2ed;color:#25674f}
+.badge.conclusion-supported{background:#e4f2ed;color:#25674f}
 .badge.conclusion-indicative{background:#eaf5df;color:#3d6629}
 .badge.conclusion-descriptive,.badge.conclusion-inconclusive,.badge.conclusion-not_detected{background:#e5e7eb;color:#49515c}
 .badge.conclusion-mixed,.badge.conclusion-opposite_direction,.badge.conclusion-correlation_detected{background:#ffead3;color:#844915}
@@ -46,7 +46,11 @@ table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;p
 {% if a.classical_alignment_label is defined %}<p><strong>{{ a.classical_alignment_label }}</strong></p>{% endif %}
 {% if a.metrics %}<div class="metrics">{% for m in a.metrics %}<div class="metric"><small>{{ m.label }}</small><div class="value">{{ m.value|number }}<small>{{ m.unit }}</small></div>{% if m.lower is defined %}<small>{% if m.lower is not none %}{{ "%g"|format(100*config.confidence_level) }}% {% if m.ci_method is defined %}{{ m.ci_method }} {% endif %}区间 [{{ m.lower|number }}, {{ m.upper|number }}]{% else %}{{ "区间不可用" if n=="10" else "整体区间不可用" }}{% endif %}</small>{% endif %}</div>{% endfor %}</div>{% endif %}
 {% for note in a.notes %}<div class="notice">{{ note }}</div>{% endfor %}
-{% if n == '1' %}<p class="caption">三类自相关曲线集中展示在<a href="#{{ g.id }}-fact-6">第 6 项</a>。相关检验范围为前 {{ g.dependence_uncertainty.max_lag }} 个滞后。</p>
+{% if n == '1' %}<p class="caption">收益 ACF 曲线和逐点区间见<a href="#{{ g.id }}-fact-6">第 6 项</a>。MAACF 先取绝对值再平均，用于描述幅度。
+</p><details><summary>补充结果 · 各范围幅度和逐 lag 检验</summary>
+<p class="caption">{% for span, row in a.evidence.strength_by_range.items() %}MAACF({{ span }}) {{ row.mean_absolute_acf|number }}{% if not loop.last %} · {% endif %}{% endfor %}。</p>
+{% set lags = (a.evidence.positive_lags + a.evidence.negative_lags)|sort %}
+<p class="caption">局部检验范围为 lag 1–{{ a.evidence.requested_lags }}。{% if lags %}校正后检出非零相关的 lag 为 {{ lags|join("、") }}。{% elif a.evidence.complete %}校正后未检出非零相关。{% else %}逐点区间覆盖不完整。{% endif %}</p></details>
 {% elif n == '2' %}<img src="{{ g.images.density }}" alt="{{ g.asset_id }} {{ g.path_id }} 收益概率密度"><p class="caption">本路径收益 KDE；峰度直接由收益样本计算。</p>
 {% if g.density.status != 'computed' %}<p class="caption">{{ g.density.reason }}</p>{% endif %}
 <h3>收益的左右尾</h3>

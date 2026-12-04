@@ -11,6 +11,7 @@ from .inference import holm_family, mean_acf_point, leverage_mean_points
 from .aggregation_trend import slope_weights
 from .diagnostics import effective_scales
 from .findings import at_lag, lag_label, number
+from .statistics import absolute_acf_summary
 
 RULE_VERSION = "7"
 NORMAL_TAIL_3 = erfc(3 / sqrt(2))
@@ -146,20 +147,33 @@ def assess(group, config):
     acf = group["acf"]
     r = at_lag(acf["return"], 1)
     ev = lag_evidence(group, config, "acf", "return")
-    scope = f"lag 1–{ev['requested_lags']}（每步 {lag_label(config)}）"
-    selected = sorted(ev["positive_lags"] + ev["negative_lags"])
+    (first, last), strategy = config.resolve_sf1_lag_range()
+    label_range = f"{first}–{last}"
+    ranges = {key: absolute_acf_summary(acf["return"], start, end)
+              for key, start, end in (("1–10", 1, 10), ("2–10", 2, 10), ("11–30", 11, 30))}
+    main = ranges.get(label_range) or absolute_acf_summary(acf["return"], first, last)
+    mean, maximum = main["mean_absolute_acf"], main["max_absolute_acf"]
+    later = ranges["2–10"]["mean_absolute_acf"]
     if r is None:
-        unavailable(1, "收益没有变化或有效配对不足。")
+        text = "第一阶收益自相关不可计算。"
+    elif r == 0:
+        text = "第一阶收益自相关点估计为零。"
     else:
-        if selected:
-            c, label, text, level = "correlation_detected", "检出线性相关", f"{scope} 中，lag {', '.join(map(str, selected))} 的主要检验检出相关。", "interval"
-        elif ev["sensitive_lags"] and "primary_rows" not in group["dependence_uncertainty"]:
-            c, label, text, level = "mixed", "依赖带宽选择", f"{scope} 的相关结论随 HAC 带宽变化。", "interval"
-        elif ev["complete"]:
-            c, label, text, level = "not_detected", "未检出线性相关", f"{scope} 经多重校正未检出相关；这不能等同于已证明收益独立。", "interval"
-        else:
-            c, label, text, level = "descriptive", "仅有描述性结果", f"{scope} 的区间覆盖不足，保留收益 ACF 点估计。", "descriptive"
-        add(1, c, label, text, [metric("收益 ACF(1)", r)], level=level, evidence=ev)
+        text = f"第一阶收益自相关点估计为{'负' if r < 0 else '正'}。"
+    if mean is None:
+        text += f"主要范围 lag {label_range} 有不可计算的 ACF，整体强度无法完整评估。"
+    elif r is not None and later is not None:
+        relation = "低于" if later < abs(r) else "高于" if later > abs(r) else "等于"
+        text += f"lag 2–10 的平均绝对自相关（{number(later)}）{relation}第一阶的绝对值。"
+    add(1, "descriptive" if mean is not None else "insufficient_data",
+        "相关强度的描述性结果" if mean is not None else "主要范围无法评估", text,
+        [metric("收益 ACF(1)", r), metric(f"MAACF（lag {label_range}）", mean),
+         metric(f"最大绝对 ACF（lag {label_range}）", maximum)],
+        level="descriptive" if mean is not None else "unavailable",
+        evidence={**ev, "acf1": r, "requested_lag_range": config.sf1_lag_range,
+                  "range_strategy": strategy, "primary_strength": main, "strength_by_range": ranges})
+    rows["1"].update(rule_id="sf1.maacf.v1", computation_status=main["status"],
+                     local_inference_status=ev.get("inference_status", "computed" if ev["complete"] else "unavailable"))
 
     d = group["distribution"]
     k, tail = d["excess_kurtosis"], d["tail_counts"].get("3", {}).get("probability")
@@ -473,11 +487,7 @@ def assess(group, config):
 
     for key,status in [('5',fi.get('status','not_computable')),('7',ct['status']),('8',primary['status'])]:
         rows[key]['computation_status']=status
-    # Put the actual supporting lags beside the verdict, rather than letting a
-    # lag-1 display value appear to be the evidence for a multi-lag conclusion.
-    rows["1"]["scope_note"] = "区间支持的 lag：" + ", ".join(map(str, selected)) if selected else ""
-    for i,e in [('1',lag_evidence(group,config,'acf','return')),
-                ('3',rows['3'].get('evidence',{}))]:
+    for i,e in [('3',rows['3'].get('evidence',{}))]:
         rows[i]['inference_status']=e.get('inference_status','computed' if e.get('complete') else 'unavailable')
         if e.get('inference_status')=='unavailable':
             rows[i]['inference_reason']=e.get('reason') or '主要区间未满足样本或方差条件'

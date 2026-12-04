@@ -82,3 +82,19 @@ def three_acfs(sampled, max_lag=30, min_pairs=20):
     segments = [g["log_return"].to_numpy(dtype=float) for _, g in sampled.groupby("session_id", sort=False)]
     return {name: autocorrelation([transform(s) for s in segments], max_lag, min_pairs)
             for name, transform in [("return", lambda x: x), ("absolute_return", np.abs), ("squared_return", np.square)]}
+
+
+def absolute_acf_summary(acf, start, end):
+    """Summarize absolute ACF over the entire planned range or mark it incomplete."""
+    values = dict(zip(acf["lags"], acf["values"]))
+    planned = range(start, end+1)
+    missing = [lag for lag in planned if values.get(lag) is None]
+    magnitudes = [] if missing else [abs(values[lag]) for lag in planned]
+    return {
+        "start": start, "end": end,
+        "mean_absolute_acf": float(np.mean(magnitudes)) if magnitudes else None,
+        "max_absolute_acf": float(max(magnitudes)) if magnitudes else None,
+        "largest_lag": start + int(np.argmax(magnitudes)) if magnitudes else None,
+        "missing_lags": missing,
+        "status": "incomplete" if missing else "computed",
+    }

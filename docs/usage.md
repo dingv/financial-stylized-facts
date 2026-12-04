@@ -58,6 +58,10 @@ fsf analyze prices.csv --output /tmp/multiscale-report \
 
 密度图不混合路径，也不默认叠加正态曲线。峰度直接从收益计算，与 KDE 平滑曲线无关。近似区间及其假设见[统计方法](methods.md)；完整选项用 `fsf analyze --help` 查看。
 
+## SF1 主要滞后范围
+
+默认 `--sf1-lag-range auto`。秒级网格和逐笔事件观测用 lag 2–10，其他样本默认用 1–10。用 `--sf1-lag-range 2:15` 或 `AnalysisConfig(sf1_lag_range=(2, 15))` 指定含两端的范围。主要范围、三个固定区间和逐 lag 局部诊断存于 `results.json` 和 `assessment.csv` 的 SF1 证据字段。
+
 ## SF11 粗粒度窗口
 
 CLI 的 `--coarse-factor auto` 和 Python 的 `AnalysisConfig(coarse_factor="auto")` 是默认设置，按声明的采样元数据选择粗窗口。日频选 5，分钟网格选 30，秒级、逐笔和其他频率沿用 30。数值表示每个粗窗口的基础收益数。可用 `--coarse-factor 30` 或 `AnalysisConfig(coarse_factor=30)` 显式指定；从旧报告读取保存的数值配置也会保留该值。JSON 的 `timescale_asymmetry` 中记录 `requested_factor`、生效的 `factor` 和 `factor_selection_reason`，`timescale_means.csv` 同步记录。

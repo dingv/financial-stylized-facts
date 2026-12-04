@@ -72,6 +72,7 @@ class AnalysisConfig:
     hac_bandwidth: int | str = "auto"
     lag_adjustment: str = "holm"
     ci_sensitivity: bool = False
+    sf1_lag_range: tuple[int, int] | str = "auto"
 
     @property
     def include_hac_sensitivity(self):
@@ -106,6 +107,17 @@ class AnalysisConfig:
         elif pd.Timedelta(minutes=1) <= step < pd.Timedelta(hours=1) and step % pd.Timedelta(minutes=1) == pd.Timedelta(0):
             return 30, "minute_grid"
         return 30, "compatibility_fallback"
+
+    def resolve_sf1_lag_range(self):
+        """Choose the SF1 range from declared sampling metadata."""
+        if self.sf1_lag_range != "auto":
+            return tuple(self.sf1_lag_range), "explicit"
+        if self.sampling == "grid" and pd.Timedelta(self.frequency) < pd.Timedelta(minutes=1):
+            return (2, 10), "subminute_grid"
+        if self.sampling == "observations" and self.observation_unit in {
+                "trade", "trades", "tick", "ticks", "transaction", "quote-update"}:
+            return (2, 10), "event_observations"
+        return (1, 10), "include_first_lag"
 
     def validate(self):
         if type(self.ci_sensitivity) is not bool:
@@ -213,6 +225,12 @@ class AnalysisConfig:
             raise ValueError("session_policy 必须是 date 或 continuous")
         if self.max_lag < 1 or self.max_lag > 2000:
             raise ValueError("max_lag 必须在 1–2000 之间")
+        sf1_range = self.sf1_lag_range
+        if sf1_range != "auto" and (
+                not isinstance(sf1_range, (tuple, list)) or len(sf1_range) != 2
+                or any(isinstance(lag, bool) or not isinstance(lag, Integral) for lag in sf1_range)
+                or not 1 <= sf1_range[0] <= sf1_range[1] <= self.max_lag):
+            raise ValueError("sf1_lag_range 需为 auto 或满足 1 ≤ 起点 ≤ 终点 ≤ max_lag 的整数对")
         if self.min_pairs < 2 or self.max_grid_points < 1:
             raise ValueError("min_pairs 至少为 2；max_grid_points 必须为正")
         if self.sampling == "observations" and not self.observation_unit:
