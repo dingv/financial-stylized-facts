@@ -95,7 +95,11 @@ def test_missing_primary_never_uses_favourable_sensitivity():
             bandwidth=b,status='computed',standard_error=.001,estimate=-.5))
     e=lag_evidence(g,c,'timescale','difference')
     assert not e['negative_lags'] and e['inference_status']=='unavailable'
-    assert assess(g,c)['by_fact']['11']['conclusion']=='insufficient_data'
+    result = assess(g, c)['by_fact']['11']
+    assert result['conclusion'] == 'indicative'
+    assert result['asymmetry_evidence'] == 'descriptive'
+    assert result['metrics'][0]['value'] is not None and result['metrics'][0]['lower'] is None
+    assert not result['evidence']['local_lags']['negative_lags']
 
 
 def test_quantile_skewness_matches_statsmodels_and_keeps_extremes():

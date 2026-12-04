@@ -419,11 +419,11 @@ def _activity_plots(diagnostics, config, directory, group_id):
     estimate = diagnostics["timescale_asymmetry"]
     rows = estimate["differences"]
     if config.sampling == "grid":
-        seconds = pd.Timedelta(config.frequency).total_seconds()*config.coarse_factor
+        seconds = pd.Timedelta(config.frequency).total_seconds()*estimate["factor"]
         divisor, unit = (3600, "hours") if seconds >= 3600 else (60, "min") if seconds >= 60 else (1, "seconds")
         factor, xlabel = seconds/divisor, f"Separation ({unit})"
     else:
-        factor, xlabel = config.coarse_factor, "Separation (observations)"
+        factor, xlabel = estimate["factor"], "Separation (observations)"
     x = [r["lag"]*factor for r in rows]
     for key, label, color in [("coarse_leads_fine", "Coarse earlier / fine later", "#2563a6"),
                                ("fine_leads_coarse", "Fine earlier / coarse later", "#c77d55")]:
@@ -909,10 +909,24 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
                 state = lagged if destination is volume_lag_rows else lagged["inference"]
                 destination.append({"asset_id": asset, "path_id": path, "status": state["status"], "reason": state["reason"]})
         asym = diagnostics["timescale_asymmetry"]
+        k = asym["means"]["difference"]["k"]
+        if config.sampling == "grid":
+            scale_label = (f"基础收益间隔 {lag_label(config)}，每 {lag_label(config, factor=asym['factor'])} 为一个粗窗口。"
+                           f"整体范围为粗 lag 1–{k}（相隔 {lag_label(config, factor=asym['factor'])} 至 "
+                           f"{lag_label(config, lag=k, factor=asym['factor'])}）。")
+        else:
+            window_unit = {"trading-day": "个交易日", "source-date-slot": "个日频观测间隔",
+                           "available-price-observation": "个有效报价间隔"}.get(config.observation_unit, "个观测间隔")
+            base = "日频收益" if asym["factor_selection_reason"] == "daily_observations" or (
+                config.observation_unit in {"trading-day", "source-date-slot", "available-price-observation"}
+                and pd.Timedelta(config.frequency) == pd.Timedelta(days=1)) else f"基础收益按 {config.observation_unit} 观测"
+            scale_label = f"{base}，每 {asym['factor']} {window_unit}为一组。整体范围为粗 lag 1–{k}。"
+        asym["scale_label"] = scale_label
         for side, mean in asym["means"].items():
             direction = {"future": "fine_leads_coarse", "past": "coarse_leads_fine", "difference": "mean_difference"}[side]
             timescale_mean_rows.append({"asset_id": asset, "path_id": path, "direction": direction,
-                                        "coarse_factor": asym["factor"], "first_base_lag": asym["factor"],
+                                        "coarse_factor": asym["factor"], "requested_factor": asym["requested_factor"],
+                                        "factor_selection_reason": asym["factor_selection_reason"], "first_base_lag": asym["factor"],
                                         "last_base_lag": mean["k"]*asym["factor"], **mean})
         for row in asym["differences"]:
             timescale_rows.append({"asset_id": asset, "path_id": path, "coarse_factor": asym["factor"],
@@ -930,14 +944,14 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
                         "elapsed_seconds":row["horizon"]*pd.Timedelta(config.frequency).total_seconds() if config.sampling=="grid" else None,
                         "observation_unit":config.observation_unit,**row})
         for row in diagnostics["dependence_uncertainty"]["rows"]:
-            factor = config.coarse_factor if row["family"] == "timescale" else 1
+            factor = asym["factor"] if row["family"] == "timescale" else 1
             seconds = factor*pd.Timedelta(config.frequency).total_seconds() if config.sampling == "grid" else None
             dependence_rows.append({"asset_id":asset, "path_id":path, **row,
                                     "lag_seconds":row["lag"]*seconds if seconds is not None else None,
                                     "bandwidth_seconds":row["bandwidth"]*seconds if seconds is not None and row["bandwidth"] is not None else None,
                                     "base_observations_per_slot":factor, "observation_unit":config.observation_unit})
         for row in diagnostics["dependence_uncertainty"].get("primary_rows", []):
-            factor = config.coarse_factor if row["family"] == "timescale" else 1
+            factor = asym["factor"] if row["family"] == "timescale" else 1
             seconds = factor*pd.Timedelta(config.frequency).total_seconds() if config.sampling == "grid" else None
             primary_dependence_rows.append({"asset_id":asset, "path_id":path, **row,
                                     "lag_seconds":row["lag"]*seconds if seconds is not None else None,

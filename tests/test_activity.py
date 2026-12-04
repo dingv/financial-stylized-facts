@@ -136,3 +136,23 @@ def test_invalid_coarse_factor_rejected(factor):
         AnalysisConfig(coarse_factor=factor).validate()
     with pytest.raises(ValueError):
         coarse_fine_blocks([[1., 2.]], factor)
+
+
+@pytest.mark.parametrize("sampling,frequency,unit,requested,expected", [
+    ("grid", "24h", None, "auto", (5, "daily_grid")),
+    ("observations", "1d", "available-price-observation", "auto", (5, "daily_observations")),
+    ("observations", "5min", "trading-day", "auto", (5, "daily_observations")),
+    ("grid", "60s", None, "auto", (30, "minute_grid")),
+    ("grid", "5min", None, "auto", (30, "minute_grid")),
+    ("grid", "5s", None, "auto", (30, "compatibility_fallback")),
+    ("grid", "1h", None, "auto", (30, "compatibility_fallback")),
+    ("observations", "1d", "trade", "auto", (30, "compatibility_fallback")),
+    ("observations", "1d", "calendar-month", "auto", (30, "compatibility_fallback")),
+    ("grid", "1d", None, 30, (30, "explicit")),
+    ("grid", "1min", None, 5, (5, "explicit")),
+])
+def test_resolve_coarse_factor_from_sampling_metadata(sampling, frequency, unit, requested, expected):
+    config = AnalysisConfig(sampling=sampling, frequency=frequency, observation_unit=unit,
+                            coarse_factor=requested)
+    config.validate()
+    assert config.resolve_coarse_factor() == expected

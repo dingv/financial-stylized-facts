@@ -355,7 +355,9 @@ def dependence_uncertainty(sampled, config, acfs=None, leverage=None):
         return result
     nslots = sum(map(len,arrays))
     limit = result["max_lag"]
-    work = nslots*limit*(7+1/config.coarse_factor)*(max(config.hac_bandwidths)+automatic_bandwidth(nslots,limit)+2)
+    # Keep the previous default's shared budget gate for other facts under auto.
+    budget_factor = 30 if config.coarse_factor == "auto" else config.coarse_factor
+    work = nslots*limit*(7+1/budget_factor)*(max(config.hac_bandwidths)+automatic_bandwidth(nslots,limit)+2)
     if not config.include_hac_sensitivity:
         work = nslots*limit*8*(automatic_bandwidth(nslots,limit)+2 if config.correlation_method=="hac" else 1)
     if config.correlation_method != "hac":
@@ -399,7 +401,8 @@ def dependence_uncertainty(sampled, config, acfs=None, leverage=None):
             if row["estimate"] is not None:
                 row.update(status="resource_limit", reason="整体杠杆相关区间工作量超过上限")
     leverage_intervals(runs, signed_means, config, local_rows=rows, primary_rows=primary)
-    blocks,_ = coarse_fine_blocks([a[1:] for a in arrays],config.coarse_factor)
+    factor, _ = config.resolve_coarse_factor()
+    blocks,_ = coarse_fine_blocks([a[1:] for a in arrays],factor)
     coarse, fine = [c for c,f in blocks],[f for c,f in blocks]
     for lag in range(1,limit+1):
         forward,sf,nf = pearson_influence(fine,coarse,lag)

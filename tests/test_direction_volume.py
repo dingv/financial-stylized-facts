@@ -149,3 +149,26 @@ def test_local_lag_diagnostics_are_separate_by_proxy_and_bandwidth():
     secondary = next(row for row in r["inference"]["rows"] if row["proxy"]=="absolute" and row["lag"]==2 and row["bandwidth"]==5)
     secondary["familywise_lower"] = 0
     assert 2 in volume_lag_evidence(r,c)["positive_lags"]
+
+
+@pytest.mark.parametrize("point,conclusion,direction", [
+    (None, "insufficient_data", "undetermined"),
+    (-.09, "indicative", "coarse_leads_fine"),
+    (.09, "indicative", "fine_leads_coarse"),
+    (0., "descriptive", "undetermined"),
+])
+def test_timescale_point_without_interval_is_reported_separately(point, conclusion, direction):
+    g, c = example()
+    row = g["timescale_asymmetry"]["means"]["difference"]
+    row.update(estimate=point, lower=None, upper=None, minimum_pairs=123, required_pairs=220,
+               status="not_computable", reason="配对数不足")
+    result = assess(g, c)["by_fact"]["11"]
+    assert result["conclusion"] == conclusion
+    assert result["direction"] == direction and result["metrics"][0]["value"] == point
+    assert result["inference_status"] == "not_computable"
+    if point is None:
+        assert result["label"] == "数据不足，无法评估"
+    else:
+        assert result["label"] == "描述性结果，统计推断不可用"
+        assert "123 对" in result["summary"] and "220 对" in result["summary"]
+        assert result["evidence_level"] == "descriptive"

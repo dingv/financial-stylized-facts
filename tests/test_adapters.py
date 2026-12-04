@@ -107,6 +107,7 @@ def test_prepare_cli_and_provenance_is_escaped_and_hash_checked(tmp_path):
     manifest = json.loads((out/"provenance.json").read_text())
     manifest["notes"].append("<script>unsafe-note</script>")
     manifest["source_name"] = "<script>unsafe</script>"
+    manifest["analysis_config"]["coarse_factor"] = 30
     (out/"provenance.json").write_text(json.dumps(manifest))
     report = tmp_path/"report"
     assert main(["analyze-prepared", str(out), "--output", str(report)]) == 0
@@ -114,7 +115,11 @@ def test_prepare_cli_and_provenance_is_escaped_and_hash_checked(tmp_path):
     assert "&lt;script&gt;unsafe&lt;/script&gt;" in html
     assert "<script>unsafe</script>" not in html
     assert "基础收益：1 个日频观测" in html and "source-date-slot" not in html
-    assert "<script>unsafe-note</script>" in json.loads((report/"results.json").read_text())["data_source"]["notes"]
+    result = json.loads((report/"results.json").read_text())
+    assert "<script>unsafe-note</script>" in result["data_source"]["notes"]
+    timescales = result["groups"][0]["timescale_asymmetry"]
+    assert (timescales["requested_factor"], timescales["factor"], timescales["factor_selection_reason"]) == (30, 30, "explicit")
+    assert "每 30 个日频观测间隔为一组" in html
     assert "unsafe-note" not in html
     assert json.loads((report/"results.json").read_text())["data_source"]["canonical_sha256"] == file_sha256(out/"prices.csv")
     (out/"prices.csv").write_text((out/"prices.csv").read_text().replace("100", "99"))

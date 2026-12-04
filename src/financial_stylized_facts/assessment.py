@@ -429,9 +429,27 @@ def assess(group, config):
     local = lag_evidence(group, config, "timescale", "difference")
     d1 = next((r["difference"] for r in ts["differences"] if r["lag"] == 1), None)
     if diff["status"] != "computed":
-        c, label = "insufficient_data", "数据不足或推断不可用"
         state, direction, alignment = "unavailable", "undetermined", "not_evaluated"
-        text = diff["reason"] + "。"
+        point = diff["estimate"]
+        if point is None:
+            c, label = "insufficient_data", "数据不足，无法评估"
+            text = diff["reason"] + "。"
+        else:
+            c = "indicative" if point != 0 else "descriptive"
+            label = "描述性结果，统计推断不可用"
+            state = "descriptive"
+            if point < 0:
+                direction = "coarse_leads_fine"
+                text = "粗波动在前的平均相关更强，呈现经典方向的描述性迹象。"
+            elif point > 0:
+                direction = "fine_leads_coarse"
+                text = "细波动在前的平均相关更强，呈现反向的描述性迹象。"
+            else:
+                text = "两个方向的平均相关在样本中相等。"
+            if diff.get("required_pairs") and diff["minimum_pairs"] < diff["required_pairs"]:
+                text += f"最少 {diff['minimum_pairs']} 对，{diff['ci_method'].upper()} 区间至少需要 {diff['required_pairs']} 对。"
+            else:
+                text += diff["reason"] + "。"
     elif diff["upper"] < 0:
         c, label = "supported", "经典时间尺度不对称性有统计支持"
         state, direction, alignment = "supported", "coarse_leads_fine", "consistent"
@@ -447,9 +465,9 @@ def assess(group, config):
     main_metric = dict(metric("平均方向差 Mean D", diff["estimate"]), lower=diff["lower"],
                        upper=diff["upper"], ci_method=diff["ci_method"].upper())
     add(11, c, label, text, [main_metric, metric("相邻粗区间 D(1)", d1)],
-        level="unavailable" if state == "unavailable" else "interval",
+        level={"unavailable": "unavailable", "descriptive": "descriptive"}.get(state, "interval"),
         evidence={"means": means, "local_lags": local})
-    rows["11"].update(rule_id="sf11.mean-timescale-difference.v1", inference_status=diff["status"],
+    rows["11"].update(rule_id="sf11.mean-timescale-difference.v2", inference_status=diff["status"],
                       inference_reason=diff["reason"])
     _directional_result(rows["11"], state, direction, alignment, "mean_coarse_fine_correlation_difference")
 

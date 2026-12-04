@@ -147,7 +147,7 @@ def summarize(group, config, sampled):
     timescale = group["timescale_asymmetry"]
     row = next((x for x in timescale["differences"] if x["lag"] == 1), None)
     if row and row["difference"] is not None:
-        text = (f"两个粗区间相隔 {lag_label(config, factor=config.coarse_factor)} 时，"
+        text = (f"两个粗区间相隔 {lag_label(config, factor=timescale["factor"])} 时，"
                 f"粗波动在前的相关为 {number(row['coarse_leads_fine'])}，细波动在前为 {number(row['fine_leads_coarse'])}，"
                 f"后者减前者为 {number(row['difference'])}。")
         status = "computed"

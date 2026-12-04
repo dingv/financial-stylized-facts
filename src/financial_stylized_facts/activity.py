@@ -150,6 +150,8 @@ def activity_diagnostics(sampled, config):
     # Remove only the structural first return of each session, not internal gaps.
     segments = [g["log_return"].to_numpy(dtype=float)[1:]
                 for _, g in sampled.groupby("session_id", sort=False)]
-    return {"volume_volatility": volume_diagnostics(sampled, config),
-            "timescale_asymmetry": timescale_asymmetry(segments, config.coarse_factor, config.max_lag, config.min_pairs,
-                                                      inference_config=config)}
+    factor, reason = config.resolve_coarse_factor()
+    timescale = timescale_asymmetry(segments, factor, config.max_lag, config.min_pairs,
+                                   inference_config=config)
+    timescale.update(requested_factor=config.coarse_factor, factor_selection_reason=reason)
+    return {"volume_volatility": volume_diagnostics(sampled, config), "timescale_asymmetry": timescale}

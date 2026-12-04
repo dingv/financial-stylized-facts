@@ -289,3 +289,23 @@ def test_report_badge_palette_tracks_conclusions():
             assert colors[".badge.conclusion-" + conclusion] == color
     assert colors['.badge.conclusion-not_detected[data-fact="1"]'] == "#e4f2ed"
     assert 'badge {{ a.evidence_level }}' not in template
+
+
+@pytest.mark.parametrize("args,requested,factor", [([], "auto", 5), (["auto"], "auto", 5), (["30"], 30, 30)])
+def test_coarse_factor_cli_matches_api(tmp_path, monkeypatch, args, requested, factor):
+    from financial_stylized_facts import cli
+    configs = []
+
+    def analyze(source, output, config, **kwargs):
+        config.validate()
+        configs.append(config)
+        return {"groups": []}
+
+    monkeypatch.setattr(cli, "analyze_csv", analyze)
+    flags = ["--coarse-factor", *args] if args else []
+    assert cli.main(["analyze", str(tmp_path/"prices.csv"), "--output", str(tmp_path/"report"),
+                     "--frequency", "1d", *flags]) == 0
+    assert configs[0].coarse_factor == requested
+    assert configs[0].resolve_coarse_factor() == AnalysisConfig(
+        frequency="1d", coarse_factor=requested).resolve_coarse_factor()
+    assert configs[0].resolve_coarse_factor()[0] == factor

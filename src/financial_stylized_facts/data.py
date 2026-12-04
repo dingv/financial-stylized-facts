@@ -27,7 +27,7 @@ class AnalysisConfig:
     stability_blocks: int = 4
     volume_kind: str = "none"
     volume_unit: str | None = None
-    coarse_factor: int = 30
+    coarse_factor: int | str = "auto"
     conditional_model: str = "auto"
     garch_min_points: int = 500
     garch_max_points: int = 100000
@@ -92,6 +92,21 @@ class AnalysisConfig:
             return max(1, int(np.floor(np.cbrt(n))))
         return self.block_length or default
 
+    def resolve_coarse_factor(self):
+        """Resolve SF11 from sampling metadata, before examining any returns."""
+        if self.coarse_factor != "auto":
+            return int(self.coarse_factor), "explicit"
+        step = pd.Timedelta(self.frequency)
+        if self.sampling == "observations":
+            if self.observation_unit in {"trading-day", "source-date-slot"} or (
+                    self.observation_unit == "available-price-observation" and step == pd.Timedelta(days=1)):
+                return 5, "daily_observations"
+        elif step == pd.Timedelta(days=1):
+            return 5, "daily_grid"
+        elif pd.Timedelta(minutes=1) <= step < pd.Timedelta(hours=1) and step % pd.Timedelta(minutes=1) == pd.Timedelta(0):
+            return 30, "minute_grid"
+        return 30, "compatibility_fallback"
+
     def validate(self):
         if type(self.ci_sensitivity) is not bool:
             raise ValueError("ci_sensitivity 应为布尔值")
@@ -146,7 +161,7 @@ class AnalysisConfig:
             raise ValueError("首达阈值必须为有限正数、严格递增，最多 4 项")
         if not isinstance(self.allow_missing_prices, bool):
             raise ValueError("allow_missing_prices 必须为布尔值")
-        for name in ["max_lag", "min_pairs", "max_grid_points", "rms_window", "volatility_max_lag", "stability_blocks", "coarse_factor", "garch_min_points", "garch_max_points", "garch_max_segments", "garch_max_iter", "garch_burn", "bootstrap_reps", "bootstrap_seed", "bootstrap_max_work", "inference_max_lag", "inference_min_pairs", "inference_max_work"]:
+        for name in ["max_lag", "min_pairs", "max_grid_points", "rms_window", "volatility_max_lag", "stability_blocks", "garch_min_points", "garch_max_points", "garch_max_segments", "garch_max_iter", "garch_burn", "bootstrap_reps", "bootstrap_seed", "bootstrap_max_work", "inference_max_lag", "inference_min_pairs", "inference_max_work"]:
             if isinstance(getattr(self, name), bool) or not isinstance(getattr(self, name), Integral):
                 raise ValueError(f"{name} 必须为整数")
         if self.dependence_inference not in {"hac", "off"}:
@@ -173,8 +188,10 @@ class AnalysisConfig:
             raise ValueError("GARCH 段数必须为正，最大优化迭代为 1–10000")
         if not 0 <= self.garch_burn <= self.garch_min_points-4:
             raise ValueError("garch_burn 必须非负且至少保留 4 个最小样本段内的观测")
-        if not 2 <= self.coarse_factor <= 10000:
-            raise ValueError("coarse_factor 必须在 2–10000 之间")
+        if self.coarse_factor != "auto" and (
+                isinstance(self.coarse_factor, bool) or not isinstance(self.coarse_factor, Integral)
+                or not 2 <= self.coarse_factor <= 10000):
+            raise ValueError("coarse_factor 必须为 auto 或 2–10000 的整数")
         if self.volume_kind not in {"none", "interval"}:
             raise ValueError("volume_kind 仅支持 none 或 interval，不接受累计量或未汇总逐笔量")
         if self.volume_kind == "interval" and (not self.volume_unit or not self.volume_unit.strip()):

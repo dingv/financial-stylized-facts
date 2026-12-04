@@ -169,7 +169,7 @@ D(k) = corr(F[t], C[t+k]) − corr(C[t], F[t+k])
 
 粗尺度看整段净变化，细尺度看段内每一步的变化大小。左图蓝线是粗波动在前，橙线是细波动在前。右图用橙线减蓝线得到各 lag 的方向差，负值是经典方向。虚线给出主要范围内的平均值。
 
-主判据 Mean D 是预设粗 lag 1–K 的平均方向差。比如粗窗口是 5 个基础观测，K=10 时，整体检验覆盖相隔 5–50 个基础观测的配对。整体区间全在零以下，说明粗波动在前的平均相关更强。区间全在零以上支持反向，包含零表示净方向证据不足。样本太少或无法估计区间时，报告给出具体原因。
+主判据 Mean D 是预设粗 lag 1–K 的平均方向差。日频默认每 5 个基础间隔为一组，K=10 时覆盖相隔 5–50 个基础间隔的配对。一分钟数据默认每 30 分钟为一组，覆盖相隔 30–300 分钟的配对。整体区间全在零以下，说明粗波动在前的平均相关更强。区间全在零以上支持反向，包含零表示净方向证据不足。只有 Mean D 点估计时，报告显示观察到的方向和区间受限的原因。Mean D 算不出来时，报告标为无法评估。
 
 相邻粗区间 D(1) 和逐 lag 曲线帮助观察局部结构。例如前几个 lag 为负、较远的 lag 为正时，Mean D 可能接近零。相关性的时间顺序无法直接证明预测能力。
 
@@ -196,7 +196,7 @@ for group in result["groups"]:
 
 `assessment.csv` 与 HTML 使用同一份结果。`conclusion` 表示具体结论，`evidence_level` 表示区间、模拟检验、模型比较、描述或不可评估，`computation_status` 表示底层计算状态，`inference_status` 单独记录主要推断是否完成，`rule_id` 标识规则版本。不要把所有 `supported` 加起来当作市场总分；例如第 1 项“检出相关”恰好指出与低线性相关事实的差异。
 
-第 3、11 项另提供 `asymmetry_evidence`（`supported/not_detected/inconclusive/unavailable`）、`direction`、`classical_alignment`（`consistent/opposite/mixed/inconclusive/not_evaluated`）及 `directional_basis`。`not_detected` 指区间未检出，不等于证明对称。第 3 项的 `direction` 指逐尺度普通偏度区间支持的方向，证据强弱必须同时读取；第 11 项的方向基于 Mean D 的整体区间。各项规则标识见 `rule_id`。
+第 3、11 项另提供 `asymmetry_evidence`（`supported/descriptive/not_detected/inconclusive/unavailable`）、`direction`、`classical_alignment`（`consistent/opposite/mixed/inconclusive/not_evaluated`）及 `directional_basis`。`not_detected` 指区间未检出，不等于证明对称。第 3 项的 `direction` 指逐尺度普通偏度区间支持的方向，证据强弱必须同时读取；第 11 项的方向基于 Mean D 的整体区间。各项规则标识见 `rule_id`。
 
 各项原始统计、区间、样本量和原因保存在 `results.json` 与对应 CSV；旧版 `findings` 和 `observations.csv` 仍保留，便于已有代码继续使用。新增三项证据的明细分别见 `intermittency.csv`、`conditional_inference.csv`、`decay_models.csv`。
 
