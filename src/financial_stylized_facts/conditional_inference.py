@@ -47,10 +47,10 @@ def conditional_reference(returns, fit, arrays, config, seed_key='', budget=None
     work=(len(returns)+2000)*reps
     result['estimated_work']=work
     if budget is not None:
-        if budget[0]+work>config.conditional_bootstrap_max_work:
+        if budget[0]+work>config.limit("conditional_bootstrap_max_work"):
             result.update(status='budget_exceeded',reason='超过逐路径模拟并重拟合的工作量预算');return result
         budget[0]+=work
-    elif work>config.conditional_bootstrap_max_work:
+    elif work>config.limit("conditional_bootstrap_max_work"):
         result.update(status='budget_exceeded',reason='超过模拟并重拟合的工作量预算');return result
     z=arrays['standardized_residual'];d=fit['residual_distribution']
     observed=[d['excess_kurtosis'],d['tail_counts']['3']['probability'],portmanteau(z),portmanteau(z,True)]

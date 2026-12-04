@@ -222,6 +222,8 @@ def assess(group, config):
     evidence = {"negative_scales": neg, "positive_scales": pos, "interval_scales": [s["factor"] for s in valid],
                 "quantile": quantile_skew_evidence(group, config),
                 "inference_status": "unavailable" if not valid else "computed" if len(valid)==len(scales) else "partial"}
+    if asym.get("quantile_skewness_reason"):
+        text += " " + asym["quantile_skewness_reason"] + "。"
     add(3, conclusion, label, text, [metric("普通偏度", asym["skewness"]), metric("分位数偏度", asym["quantile_skewness"])],
         level="interval" if valid else "descriptive", evidence=evidence)
     row3 = rows["3"]

@@ -46,7 +46,7 @@ def loglog_decay(segments, config):
     block = max(1, int(np.cbrt(n)))
     reps = config.decay_bootstrap_reps
     interval_work = reps*end*sum((len(v)+block-1)//block for v in runs)
-    intervals = reps > 0 and interval_work <= config.decay_bootstrap_max_work
+    intervals = reps > 0 and interval_work <= config.limit("decay_bootstrap_max_work")
     rng = np.random.default_rng(config.bootstrap_seed)
     result = dict(start=5, end=end, rows=[], beta=None, amplitude=None, r_squared=None,
                   reps=reps, block_length=block, interval_reason=None if intervals else

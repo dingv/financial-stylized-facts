@@ -366,7 +366,7 @@ def dependence_uncertainty(sampled, config, acfs=None, leverage=None):
     elif config.hac_bandwidth != "auto":
         work += nslots*8*limit*config.hac_bandwidth
     result["estimated_work"] = int(np.ceil(work))
-    if work>config.inference_max_work:
+    if work>config.limit("inference_max_work"):
         result.update(status="resource_limit",reason="相关性区间工作量超过上限；未截短样本或删减配置")
         for row in [*means.values(), *leverage_rows]:
             if row["estimate"] is not None:
@@ -396,7 +396,7 @@ def dependence_uncertainty(sampled, config, acfs=None, leverage=None):
         extra_work = 6*nslots*(width+1)
     else:
         extra_work = 6*(nslots//block + len(runs))*config.ci_reps
-    if work + extra_work > config.inference_max_work:
+    if work + extra_work > config.limit("inference_max_work"):
         for row in leverage_rows:
             if row["estimate"] is not None:
                 row.update(status="resource_limit", reason="整体杠杆相关区间工作量超过上限")

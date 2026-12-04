@@ -110,7 +110,7 @@ def first_passage_diagnostics(sampled, config):
         return result
     work = 2*n*config.first_passage_horizon*len(config.first_passage_thresholds)
     result["estimated_work"] = work
-    if work>config.first_passage_max_work:
+    if work>config.limit("first_passage_max_work"):
         result.update(status="resource_limit",reason="首达时间工作量超过上限；没有抽取起点或缩短窗口")
         return result
     for value in config.first_passage_thresholds:

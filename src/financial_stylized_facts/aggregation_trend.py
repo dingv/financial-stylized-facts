@@ -93,7 +93,7 @@ def trend_inference(segments, scale_rows, config, key=""):
     slots = sum(map(len, segments))
     work = slots*reps*len(rows)
     result["estimated_work"] = work
-    if work > config.bootstrap_max_work:
+    if work > config.limit("bootstrap_max_work"):
         result.update(status="resource_limit", reason="整体趋势重采样超过 bootstrap_max_work")
         return result
     if isinstance(config.block_length, int):

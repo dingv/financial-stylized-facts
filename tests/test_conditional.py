@@ -89,6 +89,10 @@ def test_resource_limits_skip_whole_segments_and_keep_coverage():
     result, data = conditional_diagnostics(s, config)
     assert [x["status"] for x in result["segments"]] == ["computed", "resource_limit", "resource_limit"]
     assert result["status"] == "partially_computed"
+    assert result["total_segments"] == result["eligible_segments"] == 3
+    assert result["fitted_segments"] == result["attempted_segments"] == 1
+    assert result["unevaluated_segments"] == 2
+    assert result["minimum_adjusted_p"] == pytest.approx(3/200)
     assert result["attempted_points"] == 600
     assert result["n_evaluated"] == 550
     assert result["evaluated_fraction"] == pytest.approx(550/1800)

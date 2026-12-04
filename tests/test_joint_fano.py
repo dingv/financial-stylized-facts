@@ -67,7 +67,9 @@ def test_same_joint_event_placement_for_all_windows_and_waits():
     events=x>np.quantile(x,.98)
     observed=events[None,:]
     # Both scales partition the complete run, so every permutation is eligible.
-    draws=rng.permuted(np.broadcast_to(events,(199,800)),axis=1)
+    draws = np.zeros((199, 800), dtype=bool)
+    for draw in draws:
+        draw[rng.choice(len(events), int(events.sum()), replace=False)] = True
     joint=np.vstack((observed,draws))
     columns=[]
     for w in (10,20):
@@ -155,3 +157,38 @@ def test_fixed_99_does_not_fall_back():
 def test_api_rejects_invalid_threshold_modes(value):
     with pytest.raises(ValueError, match="intermittency_quantile"):
         AnalysisConfig(intermittency_quantile=value).validate()
+
+
+def test_multisegment_sparse_placements_match_dense_conditional_counts():
+    lengths = [1039, 1008, 57, 14]
+    events = [np.zeros(n, dtype=bool) for n in lengths]
+    for mask, indices in zip(events, ([3, 24, 109, 215, 833, 1010], [21, 38, 302, 923], [], [9])):
+        mask[indices] = True
+    cfg = AnalysisConfig(intermittency_quantile=.99, permutation_reps=99)
+    path = sampled(np.concatenate(events).astype(float), np.repeat(np.arange(4), lengths))
+    out = intermittency_test(path, cfg, "conditional")
+    def counts(segments, w):
+        return np.concatenate([a[:len(a)//w*w].reshape(-1,w).sum(axis=1) for a in segments])
+    def evaluate(segments):
+        result = {}
+        for w in cfg.intermittency_windows:
+            c = counts(segments, w)
+            if len(c) >= 20 and c.sum() >= 10:
+                result[w] = c.var(ddof=1)/c.mean()
+        return result
+    observed = evaluate(events)
+    rng = np.random.default_rng(out["seed"])
+    matrix = [list(observed.values())]
+    attempts = 0
+    while len(matrix) <= cfg.permutation_reps:
+        attempts += 1
+        draw = [np.zeros_like(a) for a in events]
+        for row, mask in zip(draw, events):
+            row[rng.choice(len(mask), mask.sum(), replace=False)] = True
+        rv = evaluate(draw)
+        if rv.keys() == observed.keys():
+            matrix.append(list(rv.values()))
+    expected = max_test(np.array(matrix), [dict(window=w, family_size=8) for w in observed], .05)
+    assert out["attempts"] == attempts
+    assert out["p_value"] == expected["p_value"]
+    np.testing.assert_allclose(out["null_maxima"], expected["null_maxima"], atol=1e-12)

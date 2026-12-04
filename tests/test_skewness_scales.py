@@ -37,3 +37,13 @@ def test_symmetric_heavy_tail_and_unavailable_scales():
     assert compute(x, ci_method="hac")[0]["status"] == "unsupported"
     assert compute(x, bootstrap_reps=0)[0]["status"] == "disabled"
     assert all(r["estimate"] is None for r in compute(np.ones(800)))
+
+
+def test_quartile_skewness_explains_unchanged_zero_returns():
+    from financial_stylized_facts.diagnostics import asymmetry
+    result = asymmetry([np.r_[np.full(10, -1.), np.zeros(80), np.full(10, 2.)]])
+    assert result["n"] == 100
+    assert result["quartiles"] == [0., 0., 0.]
+    assert result["iqr"] == 0
+    assert result["quantile_skewness"] is None
+    assert "四分位距为零" in result["quantile_skewness_reason"]

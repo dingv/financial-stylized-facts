@@ -63,6 +63,10 @@ def asymmetry(segments):
               "quantile_skewness":quantile_skewness(x), "quantile_skewness_estimator":"bowley_kim_white_sk2",
               "quantile_method": "linear", "quantiles": {}, "tails": [], "runs": {},
               "uncertainty": {"status": "not_implemented"}}
+    if len(x) >= 4:
+        quartiles = np.quantile(x, [.25, .5, .75])
+        result.update(quartiles=quartiles.tolist(), iqr=float(quartiles[2]-quartiles[0]),
+                      quantile_skewness_reason="四分位距为零，分位数偏度无定义" if quartiles[2]==quartiles[0] else None)
     if len(x):
         result["quantiles"] = {str(p): float(np.quantile(x, p, method="linear")) for p in [.01, .05, .5, .95, .99]}
     if len(x) >= 3:

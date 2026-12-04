@@ -113,7 +113,7 @@ def uncertainty_diagnostics(sampled, config, seed_key=""):
     result["block_lengths"] = list(lengths)
     work = n*config.ci_reps*len(lengths)
     result["estimated_work"] = work
-    if work > config.bootstrap_max_work:
+    if work > config.limit("bootstrap_max_work"):
         result.update(status="resource_limit", reason="重采样工作量超过上限；未抽取数据或缩减重复次数冒充完整结果")
         return result
     original = np.concatenate(segments)
