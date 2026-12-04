@@ -57,8 +57,9 @@ def conditional_reference(returns, fit, arrays, config, seed_key='', budget=None
     if any(v is None or not np.isfinite(v) for v in observed):
         result.update(status='not_computable',reason='残差统计不可计算');return result
     rng=np.random.default_rng(seed_for(config,seed_key,'conditional-reference'))
+    indices=[]
     null=[]
-    for _ in range(reps):
+    for rep in range(reps):
         r=gaussian_garch(fit['parameters'],len(returns),rng)
         try:
             fitted,values=fit_garch(r,config.garch_max_iter,config.garch_burn,10,config.min_pairs)
@@ -67,9 +68,11 @@ def conditional_reference(returns, fit, arrays, config, seed_key='', budget=None
             rd=fitted['residual_distribution'];zz=values['standardized_residual']
             stats=[rd['excess_kurtosis'],rd['tail_counts']['3']['probability'],portmanteau(zz),portmanteau(zz,True)]
             if all(v is not None and np.isfinite(v) for v in stats):
+                indices.append(rep)
                 null.append(stats)
         except (ValueError,RuntimeError,FloatingPointError,np.linalg.LinAlgError):
             continue
+    result.update(replicate_indices=indices, replicate_statistics=null)
     count=len(null);failed=reps-count
     result.update(completed_reps=count,failed_reps=failed)
     if count<.95*reps:
@@ -105,3 +108,40 @@ def finalize_conditional(result, family_size):
         p=min(1.,ref['joint_tail_p']*family_size)
         ref['family_adjusted_tail_p']=p
         ref['tail_supported']=bool(p<=.05 and not ref['adequacy_rejected'])
+
+def overall_reference(segments, planned):
+    """Fixed residual-count weights and original replicate IDs across independent fits."""
+    rows = [s for s in segments if s.get("reference_test", {}).get("status") == "computed"]
+    out = dict(status="unavailable", reason="合格段未全部完成模拟参照",
+               planned_segments=planned, included_segments=len(rows),
+               null="independent_segment_gaussian_garch", weighting="n_evaluated", tests=[])
+    if not rows or len(rows) != planned:
+        return out
+    weights = np.array([s["n_evaluated"] for s in rows], dtype=float)
+    weights /= weights.sum()
+    reps = rows[0]["reference_test"]["reps"]
+    totals = np.zeros((reps, 4))
+    valid = np.ones(reps, dtype=bool)
+    observed = np.zeros(4)
+    for weight, segment in zip(weights, rows):
+        ref = segment["reference_test"]
+        ids = ref["replicate_indices"]
+        available = np.zeros(reps, dtype=bool)
+        available[ids] = True
+        valid &= available
+        totals[ids] += weight*np.asarray(ref["replicate_statistics"])
+        observed += weight*np.array([t["estimate"] for t in ref["tests"]])
+    missing = int((~valid).sum())
+    out.update(reps=reps, completed_reps=reps-missing, failed_reps=missing)
+    if valid.sum() < .95*reps:
+        out["reason"] = "共同有效模拟不足 95%"
+        return out
+    for i,test in enumerate(rows[0]["reference_test"]["tests"]):
+        col = totals[valid,i]
+        lo,hi = np.quantile(col,[.025,.975])
+        p = (1+missing+int((col>=observed[i]).sum()))/(1+reps)
+        out["tests"].append(dict(metric=test["metric"], estimate=float(observed[i]),
+                                 null_lower=float(lo),null_upper=float(hi),p_value=p))
+    p = [t["p_value"] for t in out["tests"]]
+    out.update(status="computed", reason=None,joint_tail_p=max(p[:2]),adequacy_p=min(1.,2*min(p[2:])))
+    return out

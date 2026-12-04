@@ -130,3 +130,23 @@ def test_fit_error_is_reported_and_does_not_crash_other_diagnostics(monkeypatch)
 def test_invalid_configuration(kwargs):
     with pytest.raises(ValueError):
         AnalysisConfig(**kwargs).validate()
+
+
+def test_joint_reference_keeps_weights_and_failed_replicate_ids():
+    from financial_stylized_facts.conditional_inference import overall_reference
+    rows=[]
+    for weight, missing, value in [(1,2,1.),(3,7,5.)]:
+        ids=[i for i in range(100) if i != missing]
+        ref=dict(status="computed",reps=100,replicate_indices=ids,
+                 replicate_statistics=[[i+value]*4 for i in ids],
+                 tests=[dict(metric=str(j),estimate=value+100) for j in range(4)])
+        rows.append(dict(reference_test=ref,n_evaluated=weight))
+    result=overall_reference(rows,2)
+    assert result["completed_reps"]==98
+    assert result["joint_tail_p"]==pytest.approx(3/101)
+    assert result["tests"][0]["estimate"]==104
+    assert result["tests"][0]["null_lower"]==pytest.approx(np.quantile([i+4 for i in range(100) if i not in (2,7)],.025))
+    assert overall_reference(rows,3)["status"]=="unavailable"
+    rows[0]["reference_test"]["replicate_indices"]=list(range(90))
+    rows[0]["reference_test"]["replicate_statistics"]=[[1]*4]*90
+    assert overall_reference(rows,2)["status"]=="unavailable"

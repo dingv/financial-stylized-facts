@@ -128,6 +128,9 @@ def conditional_diagnostics(sampled, config, seed_key=""):
     else:
         result.update(status="not_computable", reason="没有完成可用的 GARCH 拟合；请查看各段原因")
     finalize_conditional(result, planned_family)
+    if len(result["segments"]) > 1:
+        from .conditional_inference import overall_reference
+        result["overall_reference"] = overall_reference(result["segments"], planned_family)
     result['uncertainty'] = {'method':'gaussian_garch_simulate_refit', 'planned_segment_family':planned_family,
                              'estimated_work':reference_budget[0], 'replications':config.conditional_bootstrap_reps}
     return result, plots
