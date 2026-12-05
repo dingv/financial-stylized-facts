@@ -1,18 +1,21 @@
-# Financial Stylized Facts
+<h1 align="center">Financial Stylized Facts</h1>
 
-English · [简体中文](README_CN.md)
+<p align="center">A Python toolkit for empirical financial analysis and market simulation evaluation.</p>
 
-**Estimate Cont’s 11 stylized facts from prices and trading volume.**
+<p align="center"><img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-285B78">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-32736B"></a>
+  <img alt="11 Stylized Facts" src="https://img.shields.io/badge/Stylized_Facts-11-285B78">
+  <a href="https://github.com/dingv/financial-stylized-facts/releases/latest"><img alt="GitHub release" src="https://img.shields.io/github/v/release/dingv/financial-stylized-facts?color=32736B"></a></p>
+
+<p align="center"><a href="README.md">English</a> · <a href="README_CN.md">简体中文</a> · <a href="#documentation">Documentation</a> · <a href="#demo-reports">Demo reports</a></p>
 
 ## Overview
 
-Compare real markets, market simulations and synthetic time series using the same Python API or CLI. Each asset and path gets its own estimates, uncertainty intervals and offline HTML report.
+How closely do simulated returns resemble a real market? Evaluate historical prices, simulated markets and synthetic time series against Cont’s eleven stylized facts. The toolkit estimates each property by asset and path, quantifies uncertainty and turns the results into an illustrated HTML report.
 
 ## Demo reports
 
-![Assessment of eleven properties across twelve market series](examples/reports/images/assessment-overview.en.png)
-
-Each cell summarizes one assessment at the sampling frequency shown. The first column grades the magnitude of linear return dependence. Open a report to inspect the estimates behind a cell.
+<p align="center"><a href="examples/reports/images/assessment-overview.en.svg"><img src="examples/reports/images/assessment-overview.en.svg" width="860" alt="Eleven stylized facts across twelve market series"></a></p>
 
 | Observations | Coverage | Source | Online reports |
 | --- | --- | --- | --- |
@@ -23,15 +26,21 @@ Each cell summarizes one assessment at the sampling frequency shown. The first c
 | Daily metal accounting prices (UAH/oz) | 2010–2025 | National Bank of Ukraine | [GOLD_UAH](https://dingv.github.io/financial-stylized-facts/examples/reports/GOLD_UAH.html) · [SILVER_UAH](https://dingv.github.io/financial-stylized-facts/examples/reports/SILVER_UAH.html) |
 | Hourly futures, December expiry | 2025-10 – 2025-11 | Binance Vision | [BTC_FUT_202512](https://dingv.github.io/financial-stylized-facts/examples/reports/BTC_FUT_202512.html) · [ETH_FUT_202512](https://dingv.github.io/financial-stylized-facts/examples/reports/ETH_FUT_202512.html) |
 
-## Report preview
+## Report gallery
 
-**AAPL · from prices to volatility clustering.** The first panel shows adjusted prices and log returns. The report excerpt below shows how the same sample is assessed for volatility clustering.
+**AAPL · Daily adjusted prices and log returns, 2000–2013.**
 
-![AAPL adjusted prices and log returns](examples/reports/images/AAPL-price.en.png)
+<p align="center"><a href="https://dingv.github.io/financial-stylized-facts/examples/reports/AAPL.html"><img src="examples/reports/images/AAPL-price.en.svg" width="860" alt="Adjusted price and log returns"></a></p>
 
-![AAPL volatility clustering section with conclusion, estimates and ACFs](examples/reports/images/AAPL-report.en.png)
+**Return distribution across horizons.** The Q–Q plot compares daily returns with Gaussian quantiles. The kurtosis panel follows raw returns and GARCH residuals across aggregation scales.
 
-The shaded bands are pointwise intervals. The horizontal segments mark the mean ACF over the prespecified lags for absolute and squared returns. [Open the full-size ACF figure](examples/reports/images/AAPL-acf.en.png).
+<p align="center"><a href="https://dingv.github.io/financial-stylized-facts/examples/reports/AAPL.html#p1-sf4"><img src="examples/reports/images/AAPL-gallery.en.svg" width="860" alt="Heavy tails and aggregational Gaussianity"></a></p>
+
+**Inside the report · Volatility clustering.** Read the conclusion and interval estimates together with the autocorrelation curves below.
+
+<p align="center"><a href="https://dingv.github.io/financial-stylized-facts/examples/reports/AAPL.html#p1-sf6"><img src="examples/reports/images/AAPL-report.en.png" width="860" alt="Excerpt of the AAPL volatility clustering assessment"></a></p>
+
+<p align="center"><a href="https://dingv.github.io/financial-stylized-facts/examples/reports/AAPL.html#p1-sf6"><img src="examples/reports/images/AAPL-acf.en.svg" width="860" alt="Return and volatility autocorrelations with pointwise intervals"></a></p>
 
 ## Features
 
@@ -59,28 +68,27 @@ python -m pip install --no-deps --no-build-isolation -e .
 
 ## Quick start
 
-**CLI.** Prepare the bundled AAPL snapshot and generate a report in a new directory.
+Generate the bundled AAPL example from the repository root:
 
 ```sh
-fsf prepare daily-csv data/examples/AAPL.csv --asset AAPL --date-column date --price-column adj_close --price-type adjusted-close --output prepared-aapl
-fsf analyze-prepared prepared-aapl --output aapl-report
+python examples/run_reports.py --dataset AAPL --output demo-aapl
 ```
 
-**Python API.** Use the same prepared input and sampling configuration.
+Open `demo-aapl/AAPL/report/index.html`. To analyze the same prepared data from Python:
 
 ```python
 import json
 from pathlib import Path
 from financial_stylized_facts import AnalysisConfig, analyze_csv
 
-prepared = Path("prepared-aapl")
+prepared = Path("demo-aapl/AAPL/input")
 manifest = json.loads((prepared / "provenance.json").read_text())
 config = AnalysisConfig(**manifest["analysis_config"])
 result = analyze_csv(prepared / "prices.csv", "aapl-python", config,
                      source_provenance=manifest)
 ```
 
-Open `index.html` in the output directory. Both interfaces default to Chinese. For English, pass `--lang en` or `lang="en"`. Language changes presentation only.
+The CLI and Python API default to Chinese. For English, use `fsf analyze-prepared demo-aapl/AAPL/input --output aapl-en --lang en` or pass `lang="en"` to `analyze_csv`.
 
 ## Supported stylized facts
 
@@ -98,8 +106,6 @@ Open `index.html` in the output directory. Both interfaces default to Chinese. F
 | 10 | Volume/Volatility Correlation | Is contemporaneous trading volume associated with volatility? |
 | 11 | Asymmetry in Time Scales | Does coarse volatility lead fine volatility more strongly than the reverse? |
 
-These empirical properties vary across assets and horizons. An inconclusive interval leaves the direction open; finite-lag dependence alone cannot establish long memory or causation.
-
 ## Documentation
 
 - [Usage and CLI](docs/usage.md)
@@ -110,16 +116,17 @@ These empirical properties vary across assets and horizons. An inconclusive inte
 - [Assessment rules](docs/assessment-methods.md)
 - [Method references](docs/references.md)
 
-## Reproducibility and scalability
+## References
 
-Keep the input snapshot, source fingerprint, software revision, sampling configuration and random seed with each report. A pre-release benchmark on a shared AMD EPYC server generated all eleven sections for **145,440 synthetic minute returns in 101 sessions** in **8 min 54 s**, with **416 MiB** peak resident memory. Runtime depends on the hardware, session structure and model convergence.
+1. Cont, R. (2001). [Empirical properties of asset returns: stylized facts and statistical issues](https://doi.org/10.1080/713665670). *Quantitative Finance*.
+2. Ratliff-Crain, E., Van Oort, C. M., Koehler, M. T. K., & Tivnan, B. F. (2025). [Revisiting Cont’s stylized facts for modern stock markets](https://doi.org/10.1080/14697688.2025.2530637). *Quantitative Finance*.
+3. Newey, W. K., & West, K. D. (1987). [A simple, positive semi-definite, heteroskedasticity and autocorrelation consistent covariance matrix](https://doi.org/10.2307/1913610). *Econometrica*.
+4. Lo, A. W. (1991). [Long-term memory in stock market prices](https://doi.org/10.2307/2938368). *Econometrica*.
+5. Jensen, M. H., Johansen, A., & Simonsen, I. (2003). [Inverse statistics in economics: the gain–loss asymmetry](https://doi.org/10.1016/S0378-4371%2802%2901884-8). *Physica A*.
+6. Li, J., Liu, Y., Liu, W., Fang, S., Wang, L., Xu, C., & Bian, J. (2025). [MarS: a financial market simulation engine powered by generative foundation model](https://arxiv.org/abs/2409.07486). *ICLR*.
+7. Künsch, H. R. (1989). [The jackknife and the bootstrap for general stationary observations](https://doi.org/10.1214/aos/1176347265). *The Annals of Statistics*.
 
-## References and citation
-
-- Cont, R. (2001). Empirical properties of asset returns: stylized facts and statistical issues. *Quantitative Finance*, 1(2), 223–236. [DOI](https://doi.org/10.1080/713665670)
-- Ratliff-Crain, E., Van Oort, C. M., Koehler, M. T. K., & Tivnan, B. F. (2025). Revisiting Cont's stylized facts for modern stock markets. *Quantitative Finance*, 25(9), 1343–1373. [DOI](https://doi.org/10.1080/14697688.2025.2530637)
-
-The papers motivate the empirical questions. Joint inference and MAACF grading are project-specific extensions. Cite the software version using [CITATION.cff](CITATION.cff) and credit the data provider.
+[Cite the software](CITATION.cff).
 
 ## License
 

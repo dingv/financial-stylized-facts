@@ -1,18 +1,21 @@
-# Financial Stylized Facts
+<h1 align="center">Financial Stylized Facts</h1>
 
-[English](README.md) · 简体中文
+<p align="center">用于金融实证分析与市场模拟评估的 Python 工具包。</p>
 
-**用价格与成交量估计 Cont 的 11 项金融典型事实。**
+<p align="center"><img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-285B78">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-32736B"></a>
+  <img alt="11 Stylized Facts" src="https://img.shields.io/badge/Stylized_Facts-11-285B78">
+  <a href="https://github.com/dingv/financial-stylized-facts/releases/latest"><img alt="GitHub release" src="https://img.shields.io/github/v/release/dingv/financial-stylized-facts?color=32736B"></a></p>
+
+<p align="center"><a href="README.md">English</a> · <a href="README_CN.md">简体中文</a> · <a href="#文档">文档</a> · <a href="#真实市场报告">真实市场报告</a></p>
 
 ## 项目概览
 
-通过同一套 Python API 或命令行分析真实市场、市场模拟和合成时间序列。每个资产、每条路径分别生成估计值、不确定性区间和离线 HTML 报告。
+模拟收益在多大程度上呈现真实市场的统计特征？用 Cont 的 11 项金融典型事实分析历史行情、模拟市场和合成时间序列。工具按资产和路径估计各项指标及其不确定性，并自动生成图文 HTML 报告。
 
 ## 真实市场报告
 
-![12 组真实市场数据的 11 项评估结果](examples/reports/images/assessment-overview.png)
-
-每个色块对应一组数据在所列采样频率下的一项结论。第一列直接标注收益线性相关的强弱。点击下表中的报告可以查看结论背后的估计值。
+<p align="center"><a href="examples/reports/images/assessment-overview.svg"><img src="examples/reports/images/assessment-overview.svg" width="860" alt="12 组市场数据的 11 项评估结果"></a></p>
 
 | 观测口径 | 覆盖时间 | 来源 | 在线报告 |
 | --- | --- | --- | --- |
@@ -23,15 +26,21 @@
 | 金属日频核算价（UAH/盎司） | 2010–2025 | National Bank of Ukraine | [GOLD_UAH](https://dingv.github.io/financial-stylized-facts/examples/reports/GOLD_UAH.zh.html) · [SILVER_UAH](https://dingv.github.io/financial-stylized-facts/examples/reports/SILVER_UAH.zh.html) |
 | 12 月到期交割期货小时价格 | 2025-10 – 2025-11 | Binance Vision | [BTC_FUT_202512](https://dingv.github.io/financial-stylized-facts/examples/reports/BTC_FUT_202512.zh.html) · [ETH_FUT_202512](https://dingv.github.io/financial-stylized-facts/examples/reports/ETH_FUT_202512.zh.html) |
 
-## 报告预览
+## 报告及图表展示
 
-**AAPL · 从价格到波动聚集。** 第一幅图展示复权价格和对数收益。下方的报告截图展示了如何对同一样本评估波动聚集。
+**AAPL · 2000–2013 年日频复权价格与对数收益。**
 
-![AAPL 复权价格与对数收益](examples/reports/images/AAPL-price.png)
+<p align="center"><a href="https://dingv.github.io/financial-stylized-facts/examples/reports/AAPL.zh.html"><img src="examples/reports/images/AAPL-price.svg" width="860" alt="复权价格与对数收益"></a></p>
 
-![AAPL 波动聚集报告截图，含结论、估计值及自相关曲线](examples/reports/images/AAPL-report.png)
+**不同尺度下的收益分布。** Q–Q 图将日收益与高斯分位数对照；峰度图展示原始收益与 GARCH 残差随聚合尺度的变化。
 
-阴影是逐滞后区间；绝对收益和平方收益图中的水平线标出预设滞后范围的平均自相关。[查看原尺寸 ACF 图](examples/reports/images/AAPL-acf.png)。
+<p align="center"><a href="https://dingv.github.io/financial-stylized-facts/examples/reports/AAPL.zh.html#g0000-fact-4"><img src="examples/reports/images/AAPL-gallery.svg" width="860" alt="厚尾与聚合高斯化"></a></p>
+
+**报告实览 · 波动聚集。** 对照报告中的结论、区间估计和下方自相关曲线。
+
+<p align="center"><a href="https://dingv.github.io/financial-stylized-facts/examples/reports/AAPL.zh.html#g0000-fact-6"><img src="examples/reports/images/AAPL-report.png" width="860" alt="AAPL 波动聚集评估原页节选"></a></p>
+
+<p align="center"><a href="https://dingv.github.io/financial-stylized-facts/examples/reports/AAPL.zh.html#g0000-fact-6"><img src="examples/reports/images/AAPL-acf.svg" width="860" alt="收益与波动的自相关及逐点区间"></a></p>
 
 ## 核心功能
 
@@ -59,28 +68,27 @@ python -m pip install --no-deps --no-build-isolation -e .
 
 ## 快速开始
 
-**命令行。** 转换仓库自带的 AAPL 快照，并在新目录中生成报告。
+在仓库根目录直接生成 AAPL 示例报告：
 
 ```sh
-fsf prepare daily-csv data/examples/AAPL.csv --asset AAPL --date-column date --price-column adj_close --price-type adjusted-close --output prepared-aapl
-fsf analyze-prepared prepared-aapl --output aapl-report
+python examples/run_reports.py --dataset AAPL --output demo-aapl
 ```
 
-**Python API。** 读取相同的输入及其采样配置。
+打开 `demo-aapl/AAPL/report/index.html`。用 Python 分析同一份已转换数据：
 
 ```python
 import json
 from pathlib import Path
 from financial_stylized_facts import AnalysisConfig, analyze_csv
 
-prepared = Path("prepared-aapl")
+prepared = Path("demo-aapl/AAPL/input")
 manifest = json.loads((prepared / "provenance.json").read_text())
 config = AnalysisConfig(**manifest["analysis_config"])
 result = analyze_csv(prepared / "prices.csv", "aapl-python", config,
                      source_provenance=manifest)
 ```
 
-打开输出目录中的 `index.html`。两个接口默认生成中文报告；英文可用 `--lang en` 或 `lang="en"`。语言仅影响展示。
+CLI 和 Python API 默认生成中文报告。生成英文版可运行 `fsf analyze-prepared demo-aapl/AAPL/input --output aapl-en --lang en`，或向 `analyze_csv` 传入 `lang="en"`。
 
 ## 支持的金融典型事实
 
@@ -98,9 +106,7 @@ result = analyze_csv(prepared / "prices.csv", "aapl-python", config,
 | 10 | 成交量与波动相关 | 同期成交量是否与波动幅度相关？ |
 | 11 | 时间尺度不对称 | 粗粒度波动在前时的相关性，是否强于细粒度波动在前时？ |
 
-这些经验规律会随资产和时间尺度变化。区间证据不足时，方向仍未确定；有限滞后的相关性本身也不足以证明长记忆或因果关系。
-
-## 文档导航
+## 文档
 
 - [使用与命令行](docs/usage.md)
 - [数据格式与适配器](docs/data-guide.md)
@@ -110,16 +116,17 @@ result = analyze_csv(prepared / "prices.csv", "aapl-python", config,
 - [评估规则](docs/assessment-methods.md)
 - [方法参考文献](docs/references.md)
 
-## 可复现性与规模验证
+## 参考文献
 
-复现实验时应保留输入快照、来源指纹、软件版本、采样配置及随机种子。发布前在共享 AMD EPYC 服务器上，以 **101 个交易段、145,440 条合成分钟收益**生成完整 11 项报告，耗时 **8 分 54 秒**，峰值常驻内存 **416 MiB**。实际耗时受硬件、交易段结构和模型收敛情况影响。
+1. Cont, R. (2001). [Empirical properties of asset returns: stylized facts and statistical issues](https://doi.org/10.1080/713665670). *Quantitative Finance*.
+2. Ratliff-Crain, E., Van Oort, C. M., Koehler, M. T. K., & Tivnan, B. F. (2025). [Revisiting Cont’s stylized facts for modern stock markets](https://doi.org/10.1080/14697688.2025.2530637). *Quantitative Finance*.
+3. Newey, W. K., & West, K. D. (1987). [A simple, positive semi-definite, heteroskedasticity and autocorrelation consistent covariance matrix](https://doi.org/10.2307/1913610). *Econometrica*.
+4. Lo, A. W. (1991). [Long-term memory in stock market prices](https://doi.org/10.2307/2938368). *Econometrica*.
+5. Jensen, M. H., Johansen, A., & Simonsen, I. (2003). [Inverse statistics in economics: the gain–loss asymmetry](https://doi.org/10.1016/S0378-4371%2802%2901884-8). *Physica A*.
+6. Li, J., Liu, Y., Liu, W., Fang, S., Wang, L., Xu, C., & Bian, J. (2025). [MarS: a financial market simulation engine powered by generative foundation model](https://arxiv.org/abs/2409.07486). *ICLR*.
+7. Künsch, H. R. (1989). [The jackknife and the bootstrap for general stationary observations](https://doi.org/10.1214/aos/1176347265). *The Annals of Statistics*.
 
-## 参考文献与引用
-
-- Cont, R. (2001). Empirical properties of asset returns: stylized facts and statistical issues. *Quantitative Finance*, 1(2), 223–236. [DOI](https://doi.org/10.1080/713665670)
-- Ratliff-Crain, E., Van Oort, C. M., Koehler, M. T. K., & Tivnan, B. F. (2025). Revisiting Cont's stylized facts for modern stock markets. *Quantitative Finance*, 25(9), 1343–1373. [DOI](https://doi.org/10.1080/14697688.2025.2530637)
-
-以上论文提供经验规律与研究问题；联合推断和 MAACF 分级是本库的扩展。引用时请注明[软件版本](CITATION.cff)和数据提供方。
+[引用本软件](CITATION.cff)。
 
 ## 许可
 
