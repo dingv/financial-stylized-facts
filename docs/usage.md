@@ -138,3 +138,20 @@ fsf analyze prices.csv --output /tmp/mbb-report --frequency 5min --timezone UTC 
 默认完成所有合格窗口、连续段和预设重复。各项 `*_max_work`、`garch_max_points`、`garch_max_segments` 和 `long_memory_max_windows` 默认为 `None`，也可以在 Python API 中指定正整数。CLI 使用对应的连字符参数，例如 `--permutation-max-work 20000000`。采样网格保护、GARCH 优化器最大迭代次数、最少样本与有效重复要求仍然适用。每个交易段独立处理；当日分钟收益不足 500 条时，该段不参与 GARCH。SF7 跨段检验保留按计划段数的校正，多段时会更保守。
 
 SF5 在每段均匀无放回抽取固定数量的事件位置；所有窗口和等待间隔共用同一组位置，仅接受与观测资格集合一致的排列。新算法固定种子可复现，与历史稠密洗牌的随机序列可能不同。JSON 记录抽样器、尝试与接受次数、计划工作量和显式预算。CLI 在长任务运行时报告 GARCH 段和 Bootstrap 尺度。
+
+
+## 报告语言 / Report language
+
+`fsf analyze`、`fsf analyze-prepared` 和 `fsf demo` 支持 `--lang zh`（默认）和 `--lang en`。Python API 使用关键字参数 `analyze_csv(..., lang="en")`。语言仅影响 HTML 和图表文字。统计配置、数据口径、随机种子和数值导出共用。服务器如需生成中文图表，应安装 Noto Sans CJK 或等效中文字体。
+
+To render the English edition from an existing 0.17 report directory, read its saved results and English figure assets. This step does not fit models or resample returns:
+
+```python
+import json
+from pathlib import Path
+from financial_stylized_facts.english import render_english
+
+folder = Path("aapl-report")
+results = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+(folder / "index.en.html").write_text(render_english(results, folder), encoding="utf-8")
+```

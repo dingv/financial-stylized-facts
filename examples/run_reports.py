@@ -69,9 +69,6 @@ def load_cases(dataset, data_dir=DATA):
         for key in ("display_name", "report_note", "contract_id", "expiry", "strike", "option_type", "underlying", "sample_kind"):
             if key in entry:
                 info[key] = entry[key]
-        # Fixed settings across assets; no parameter selection based on results.
-        config = replace(config, max_lag=30, volatility_max_lag=100, coarse_factor=5,
-                         bootstrap_reps=399, garch_max_points=10000, garch_max_segments=4)
         cases.append((name, source, frame, config, info))
     return cases
 
@@ -88,6 +85,8 @@ def run(dataset, output, data_dir=DATA):
         manifest = write_prepared(frame, config, info, source=source, output=prepared)
         result = analyze_csv(prepared / "prices.csv", report, config,
                              title=f"{info.get('display_name', name)} · 真实市场统计报告", source_provenance=manifest)
+        from financial_stylized_facts.english import render_english
+        (report / "index.en.html").write_text(render_english(result, report), encoding="utf-8")
         group = result["groups"][0]
         summary.append({"dataset": name, "source_sha256": info["source_sha256"],
                         "canonical_sha256": manifest["canonical_sha256"],

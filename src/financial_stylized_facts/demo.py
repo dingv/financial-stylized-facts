@@ -49,7 +49,7 @@ def activity_prices(seed=20261103,n_blocks=1200):
     return pd.concat(frames,ignore_index=True)
 
 
-def run_demo(output,kind="basic",seed=20261102,observations=2400):
+def run_demo(output,kind="basic",seed=20261102,observations=2400, *, lang="zh"):
     """Create a new demo directory, its input/manifest, and a portable HTML report."""
     if kind not in {"basic","activity"}:
         raise ValueError("demo kind 必须为 basic 或 activity")
@@ -76,4 +76,4 @@ def run_demo(output,kind="basic",seed=20261102,observations=2400):
         "generator":{"kind":kind,"seed":seed,"observations_per_path":observations,"package_version":__version__},
         "analysis_config":asdict(config)}
     (output/"demo.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
-    return analyze_csv(input_path,output/"report",config,title="金融统计事实 · 合成演示",source_provenance=manifest)
+    return analyze_csv(input_path,output/"report",config,title="金融统计事实 · 合成演示",source_provenance=manifest,lang=lang)

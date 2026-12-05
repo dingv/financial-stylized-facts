@@ -39,7 +39,7 @@ def category(row):
             or row.get("evidence_level") == "unavailable"):
         return "unavailable"
     if row["fact_id"] == "1":
-        if conclusion not in {"not_detected", "correlation_detected"}:
+        if conclusion not in {"weak_linear_dependence", "some_linear_dependence", "clear_linear_dependence"}:
             raise ValueError(f"Unmapped return-correlation result: {conclusion}")
         return "return_test"
     if conclusion == "opposite_direction":
@@ -69,7 +69,7 @@ def load_assessments(directory):
             result[name] = {int(r["fact_id"]): r for r in rows}
             for row in rows:
                 category(row)
-                versions.add(row["rule_id"].rsplit(".v", 1)[1])
+                versions.add(str(entry["assessment_rule_version"]))
     if len(versions) != 1:
         raise ValueError("Assessment versions must agree across reports")
     return result, versions.pop()
@@ -123,7 +123,7 @@ def draw(directory, output, font=None):
                 kind = category(row)
                 box(fact-1, y, kind)
                 if fact == 1 and kind == "return_test":
-                    text = "未检出" if row["conclusion"] == "not_detected" else "有相关"
+                    text = {"weak_linear_dependence": "弱", "some_linear_dependence": "中等", "clear_linear_dependence": "明显"}[row["conclusion"]]
                     ax.text(.475, y+.40, text, fontsize=10.5, ha="center", va="center", color="#4D6074")
             y += .90
         y += .42

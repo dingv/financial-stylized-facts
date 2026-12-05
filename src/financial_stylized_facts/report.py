@@ -53,6 +53,11 @@ def _style(ax):
 def _save(fig, path):
     buffer = BytesIO()
     fig.savefig(buffer, format="png", dpi=140)
+    path.with_suffix(".en.png").write_bytes(buffer.getvalue())
+    from .chart_language import chinese_labels
+    chinese_labels(fig)
+    buffer = BytesIO()
+    fig.savefig(buffer, format="png", dpi=140)
     path.write_bytes(buffer.getvalue())
     return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
 
@@ -711,7 +716,7 @@ def _evidence_plots(diagnostics, config, directory, group_id):
     return paths,images
 
 
-def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统计评估报告", source_provenance=None):
+def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统计评估报告", source_provenance=None, lang="zh"):
     """Analyze canonical price CSV, writing a new output directory only.
 
     Returns are non-overlapping. No model simulation or market download occurs.
@@ -720,6 +725,8 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
     input_path, output_dir = Path(input_path), Path(output_dir)
     if output_dir.exists():
         raise FileExistsError("输出目录已存在；请选一个新目录，避免覆盖已有报告")
+    if lang not in ("zh","en"):
+        raise ValueError("lang must be zh or en")
     raw = input_path.read_bytes()
     input_hash = hashlib.sha256(raw).hexdigest()
     if source_provenance is not None:
@@ -1104,5 +1111,8 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
     env.filters["number"] = _fmt
     html = env.get_template("report.html").render(result=result, groups=views, config=config, clock_label=lag_label(config))
     # The HTML is written last, so an interrupted run cannot look complete.
+    if lang == "en":
+        from .english import render_english
+        html = render_english(result, output_dir)
     (output_dir / "index.html").write_text(html, encoding="utf-8")
     return result

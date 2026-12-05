@@ -93,7 +93,13 @@ def test_end_to_end_reports_are_separate_and_safe(tmp_path):
     assert "通用教学文档" in text
     assert all(len(g["findings"]["by_fact"]) == 11 for g in result["groups"])
     assert result["groups"][0]["findings"]["by_fact"]["2"]["status"] == "zero_variance"
-    assert len(list((out / "figures").glob("*.png"))) == 29
+    figures = {p.name for p in (out / "figures").glob("*.png")}
+    english = {name for name in figures if name.endswith(".en.png")}
+    assert len(english) == 29
+    assert figures - english == {name.replace(".en.png", ".png") for name in english}
+    from financial_stylized_facts.english import render_english
+    en = render_english(result, out)
+    assert '<html lang="en">' in en and "Asymmetry in Time Scales" in en
     tail = pd.read_csv(out/"tail_diagnostics.csv")
     assert set(tail.path_id) == {"constant", "gauss"}
     assert tail[tail.path_id == "constant"].status.eq("zero_variance").all()
