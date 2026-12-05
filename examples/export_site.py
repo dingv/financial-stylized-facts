@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from shutil import copyfile
 
-from financial_stylized_facts.english import render_english
+from financial_stylized_facts.report_view import render_report
 
 
 def export(source, target):
@@ -29,7 +29,7 @@ def export(source, target):
                 continue
             if key in ("report", "report_zh"):
                 english = key == "report"
-                html = render_english(result, folder) if english else (folder / "index.html").read_text()
+                html = render_report(result, folder, lang="en" if english else "zh")
                 href = entry["report_zh" if english else "report"]
                 language = "简体中文" if english else "English"
                 import re

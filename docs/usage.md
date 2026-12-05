@@ -149,9 +149,9 @@ To render the English edition from an existing 0.17 report directory, read its s
 ```python
 import json
 from pathlib import Path
-from financial_stylized_facts.english import render_english
+from financial_stylized_facts.report_view import render_report
 
 folder = Path("aapl-report")
 results = json.loads((folder / "results.json").read_text(encoding="utf-8"))
-(folder / "index.en.html").write_text(render_english(results, folder), encoding="utf-8")
+(folder / "index.en.html").write_text(render_report(results, folder, lang="en"), encoding="utf-8")
 ```

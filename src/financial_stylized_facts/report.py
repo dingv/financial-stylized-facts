@@ -9,7 +9,6 @@ import json
 from pathlib import Path
 import platform
 
-from jinja2 import Environment, FileSystemLoader, select_autoescape
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 import matplotlib.dates as mdates
@@ -30,7 +29,7 @@ from .skewness import skewness_by_scale
 from .uncertainty import uncertainty_diagnostics
 from .inference import dependence_uncertainty
 from .first_passage import first_passage_diagnostics
-from .findings import summarize, lag_label, human_timestamp
+from .findings import summarize, lag_label
 from .aggregation_trend import trend_inference
 from .assessment import assess, RULE_VERSION
 
@@ -806,7 +805,7 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
         digest.update(str(p.relative_to(source)).encode())
         digest.update(p.read_bytes())
     result["provenance"]["source_sha256"] = digest.hexdigest()
-    views, summary_rows, acf_rows, scale_rows = [], [], [], []
+    summary_rows, acf_rows, scale_rows = [], [], []
     scale_ci_rows = []
     leverage_rows, persistence_rows = [], []
     skewness_rows = []
@@ -884,20 +883,6 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
             long_memory_rows.append({"asset_id":asset,"path_id":path,"planned_family_size":memory["planned_family_size"],
                 "bandwidth_seconds":row.get("bandwidth",0)*pd.Timedelta(config.frequency).total_seconds() if config.sampling=="grid" and "bandwidth" in row else None,
                 "observation_unit":config.observation_unit,**row})
-        warnings = []
-        if diagnostics["uncertainty"]["status"] == "unsupported":
-            warnings.append(diagnostics["uncertainty"]["reason"])
-        if metrics["n"] < 100:
-            warnings.append("有效收益少于 100 条，属于小样本。")
-        if quality["missing_prices"]:
-            warnings.append(f"有 {quality['missing_prices']} 个网格价格缺失：未跨缺口计算收益，也未压缩 ACF 的时间轴。")
-        if quality["carried_prices"]:
-            warnings.append(f"有 {quality['carried_prices']} 个价格沿用较早观测，可能增加零收益；最大沿用时长为 {config.max_staleness}。")
-        if quality["duplicate_rows_last_wins"]:
-            warnings.append("同时间的多条价格按 CSV 原始行顺序取最后一条。")
-        views.append({**item, "images": embedded, "id": group_id, "warnings": warnings,
-                      "passage_window":lag_label(config,config.first_passage_horizon),
-                      "range_label": human_timestamp(quality["start"], config)+" — "+human_timestamp(quality["end"], config)})
         summary_rows.append({"asset_id": asset, "path_id": path, **quality, **{k: metrics[k] for k in ["mean", "std", "zero_fraction", "excess_kurtosis", "status", "reason"]}})
         summary_rows[-1].update(quantile_skewness=diagnostics["asymmetry"]["quantile_skewness"],
                                 quantile_skewness_reason=diagnostics["asymmetry"].get("quantile_skewness_reason"),
@@ -1107,12 +1092,7 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
     pd.DataFrame(leverage_rows, columns=["asset_id", "path_id", "proxy", "lag", "lag_seconds", "observation_unit", "correlation", "pair_count", "status"]).to_csv(output_dir / "leverage.csv", index=False)
     pd.DataFrame(persistence_rows, columns=["asset_id", "path_id", "period", "lag", "lag_seconds", "observation_unit", "acf", "pair_count"]).to_csv(output_dir / "volatility_acf.csv", index=False)
     pd.DataFrame(acf_rows, columns=["asset_id", "path_id", "series", "lag", "lag_seconds", "observation_unit", "acf", "pair_count"]).to_csv(output_dir / "acf.csv", index=False)
-    env = Environment(loader=FileSystemLoader(source / "templates"), autoescape=select_autoescape(["html"]))
-    env.filters["number"] = _fmt
-    html = env.get_template("report.html").render(result=result, groups=views, config=config, clock_label=lag_label(config))
-    # The HTML is written last, so an interrupted run cannot look complete.
-    if lang == "en":
-        from .english import render_english
-        html = render_english(result, output_dir)
+    from .report_view import render_report
+    html = render_report(result, output_dir, lang=lang)
     (output_dir / "index.html").write_text(html, encoding="utf-8")
     return result

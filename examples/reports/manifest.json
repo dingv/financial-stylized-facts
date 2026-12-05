@@ -6,7 +6,7 @@
     "n_returns": 3269,
     "excess_kurtosis": 105.75802536354945,
     "report": "AAPL.html",
-    "report_sha256": "a4c32d2ce2aca7b6f7d0d2f43167e3e2a3d408db9143b0158098e9785f0eb162",
+    "report_sha256": "310d8999f7d5761784384a568be7cdc32a8a6a585ab0f1895bd60a2b1c030310",
     "summary": "AAPL-summary.csv",
     "summary_sha256": "1299ff2febf231658894837f6aad0e487573d16e3df45008cd1816adf379df0f",
     "assessment": "AAPL-assessment.csv",
@@ -27,7 +27,7 @@
     "absolute_decay": "AAPL-absolute-decay.csv",
     "absolute_decay_sha256": "99e1505f2cd59e5c592504789fc736722eb8365cce85ff4d9ce4785e384b0065",
     "report_zh": "AAPL.zh.html",
-    "report_zh_sha256": "486070f41ddf8dba60a2a6b6506bd86d9bde2ef49b917c34fdda10d4e4f17ec0"
+    "report_zh_sha256": "9fdd23aa42fc6dcbbc1cbc38f9928db3135d69bc13e9df793f1405e0224d80cb"
   },
   {
     "dataset": "MSFT",
@@ -36,7 +36,7 @@
     "n_returns": 3269,
     "excess_kurtosis": 9.137434735582286,
     "report": "MSFT.html",
-    "report_sha256": "b5cfdf958d8d113c0dd80335435fc9f2aaf2648dfc8f837dd531b94e782ca753",
+    "report_sha256": "a6a7274d2f6d18dc6b7309ae6ac79e6b81ea3701bb8164e7cfaffe8b8315f912",
     "summary": "MSFT-summary.csv",
     "summary_sha256": "729e4a2702d38449b73eeb224e5987e010c8511d1f8044e6b180bd54aac9d119",
     "assessment": "MSFT-assessment.csv",
@@ -57,7 +57,7 @@
     "absolute_decay": "MSFT-absolute-decay.csv",
     "absolute_decay_sha256": "cd2619992a7b3d366f697dd47e0de1f47ea410486b2437b9f78ac0ace0b025eb",
     "report_zh": "MSFT.zh.html",
-    "report_zh_sha256": "3ea0ec2d7b84189880af513424e61fa8d19c377048a1cd26234c74a70e93274e"
+    "report_zh_sha256": "9c6fbdee35e41037c987c2032f529be3bddabcde52ad3082846be3ed0c7e237d"
   },
   {
     "dataset": "EURUSD",
@@ -66,7 +66,7 @@
     "n_returns": 4000,
     "excess_kurtosis": 1.7744301204262385,
     "report": "EURUSD.html",
-    "report_sha256": "b2c4576cea6ba0731498e3e6076db4466f471374ffaf2c537aa9978cab8b6f7c",
+    "report_sha256": "53767c0dd0544f9e14847482cd0be6b2ee5e960264cc9fd95c5aa13e01e06f8a",
     "summary": "EURUSD-summary.csv",
     "summary_sha256": "e62d9255bbee8efab2958b83cfab8b865000cb6333659f6376f6a295cc843e49",
     "assessment": "EURUSD-assessment.csv",
@@ -83,7 +83,7 @@
     "absolute_decay": "EURUSD-absolute-decay.csv",
     "absolute_decay_sha256": "deed2df1ac4c7cbfe470db3622757d9479bed327bfbd5e9e500c7073f6dadf24",
     "report_zh": "EURUSD.zh.html",
-    "report_zh_sha256": "46a0945bad2e372d75129f20178ef60ebe1294e30a905c39633e82ef7b9ff225"
+    "report_zh_sha256": "dd1d31c8a7bf702a345e3c37d8c3939264e78b3f9c8cda8e8206108f979531cb"
   },
   {
     "dataset": "USDJPY",
@@ -92,7 +92,7 @@
     "n_returns": 4000,
     "excess_kurtosis": 4.108144755627563,
     "report": "USDJPY.html",
-    "report_sha256": "237709c007f6468489633a373d2dfb4934e790934100510a458fa79768d0cf6c",
+    "report_sha256": "37402c7197a5d59971787113c3eec717e605ef8444b248aec476e692c140320a",
     "summary": "USDJPY-summary.csv",
     "summary_sha256": "3a85f93fd5307573a6c1ae93d25f38529728291a0c8b204facdb1717fd7bef91",
     "assessment": "USDJPY-assessment.csv",
@@ -109,7 +109,7 @@
     "absolute_decay": "USDJPY-absolute-decay.csv",
     "absolute_decay_sha256": "a098d070c2d7bec5c6a01c52252341bc72c522df8e441530b988eb919d75ab29",
     "report_zh": "USDJPY.zh.html",
-    "report_zh_sha256": "793587e18300315ba82c1cb98c02a0b96176263a580f394aefa75887dadd9364"
+    "report_zh_sha256": "ee9202e96183eca9a75b03da16c13adba591259831800f1c1c6b582647119c7e"
   },
   {
     "dataset": "BTC",
@@ -118,7 +118,7 @@
     "n_returns": 2191,
     "excess_kurtosis": 23.054121155471634,
     "report": "BTC.html",
-    "report_sha256": "4edc402b480e4574f149ad54269404aaad42831a2c45cbd0454a32680dfb26b9",
+    "report_sha256": "103a185a3a8469d9a594595e77618d63c3372f127e406c0da095ad5e64251506",
     "summary": "BTC-summary.csv",
     "summary_sha256": "192ac533e42712b5cd016029947f3fdd5ba5781e8785c563cf0b9a514bdda33b",
     "assessment": "BTC-assessment.csv",
@@ -142,7 +142,7 @@
     "absolute_decay": "BTC-absolute-decay.csv",
     "absolute_decay_sha256": "ba707281a35ee0b0342f70da7ef5c285f00821c839e16823228b3ebe40a13d0a",
     "report_zh": "BTC.zh.html",
-    "report_zh_sha256": "e13c805c42f6683e3698dc49716d540dfe5e538974b62dea0eaf5e150f5c6993"
+    "report_zh_sha256": "06b9788ea7ff97c2890ff60c82940e811975129bff7a63e07b3e6167fcb0f53e"
   },
   {
     "dataset": "ETH",
@@ -151,7 +151,7 @@
     "n_returns": 2191,
     "excess_kurtosis": 16.61264714593378,
     "report": "ETH.html",
-    "report_sha256": "90a13f840941eb5c0e1f45bfdd83eedaa0d83ee1b2fdf34c5dd8cb02095aba6c",
+    "report_sha256": "812ff993dc82d6232fd158dc2a71f454f26bddf3419bfe0dffabac702e0ddb2b",
     "summary": "ETH-summary.csv",
     "summary_sha256": "04041fc31100a79326373b64c19bb98b6a8365385903adb84a7dc1cccc3a8583",
     "assessment": "ETH-assessment.csv",
@@ -175,7 +175,7 @@
     "absolute_decay": "ETH-absolute-decay.csv",
     "absolute_decay_sha256": "bb90bcb8baee592ceae70aa7931a7670984b5a57bdff90e13a14f9c2f23c31e6",
     "report_zh": "ETH.zh.html",
-    "report_zh_sha256": "0198a0bf0a3dd89ff88a9badd36c3c100e65b173ffb9a3bf84d2d61c07a11612"
+    "report_zh_sha256": "b1a624a712dbbcdbc89bf922f141896bf9228984ed2d39255059f88aa68dd034"
   },
   {
     "dataset": "BRENT",
@@ -184,7 +184,7 @@
     "n_returns": 4046,
     "excess_kurtosis": 111.81099536134231,
     "report": "BRENT.html",
-    "report_sha256": "c64698eaa95176f294a1bedc3a194f74e730e7c414204bebe16ee5e2a00931fd",
+    "report_sha256": "42c75a32531fec0a2de498d046c408d6d80a94e116040ef7a7204f7ebbe19457",
     "summary": "BRENT-summary.csv",
     "summary_sha256": "231279c0780ed1bbe22e3605bf9775fb48560f3a5072369112b67fb8ea93f108",
     "assessment": "BRENT-assessment.csv",
@@ -204,7 +204,7 @@
     "absolute_decay": "BRENT-absolute-decay.csv",
     "absolute_decay_sha256": "8b784b992e9a7f01d569e9de5dd1f8a8ac2ebda8870a10464e54b001355bc940",
     "report_zh": "BRENT.zh.html",
-    "report_zh_sha256": "34c00e325742cc4f4827bfb24fb5fed470a587b7ca8f9843e826f25c53653f6a"
+    "report_zh_sha256": "a2e26e8327508a92cdbc523ee13ec3c29944474d24be1eb6af2cd000c628664a"
   },
   {
     "dataset": "HENRYHUB",
@@ -213,7 +213,7 @@
     "n_returns": 4034,
     "excess_kurtosis": 119.98224203022201,
     "report": "HENRYHUB.html",
-    "report_sha256": "46903e1da909d240e6123b39460852b8855b6bcf9a5b7aa44d959ddd3fe20107",
+    "report_sha256": "c0aed45fe248a3a9658c5fef85d1b14890821adbd23d1d0de08a95c4facc44d5",
     "summary": "HENRYHUB-summary.csv",
     "summary_sha256": "c18d8767231099299c5aa814c93094b8c5692ab5d9f02288aaa433f8414892c7",
     "assessment": "HENRYHUB-assessment.csv",
@@ -233,7 +233,7 @@
     "absolute_decay": "HENRYHUB-absolute-decay.csv",
     "absolute_decay_sha256": "e164b5ca64b4e58cc92e2f998fb7e89b94bfc59be71ed62ca55c078d264399d3",
     "report_zh": "HENRYHUB.zh.html",
-    "report_zh_sha256": "dcd2cb62e658153225aac41420983557e43ac9c07b8b9fa95f04b528b3ca688f"
+    "report_zh_sha256": "4eb8d8a28341dd27bcc68b27aa1e0a9d95f6a097f27050a8d2e1e2887cbd78ab"
   },
   {
     "dataset": "GOLD_UAH",
@@ -243,7 +243,7 @@
     "excess_kurtosis": 61.226108764444746,
     "report": "GOLD_UAH.html",
     "assessment_rule_version": "7",
-    "report_sha256": "2d340b0c7119d7192dc99aeb0b5af21a76cfc1dc6ab8b43516321be18fc7b45f",
+    "report_sha256": "06daf7eede8631a97acfe3ffa93f7081a261303aef07d8d0c0a9371b4645af08",
     "summary": "GOLD_UAH-summary.csv",
     "summary_sha256": "839f0d2399de0baf5bb5c0a2f38c07d0f3fed51129112a3decb8aae04f17ac86",
     "assessment": "GOLD_UAH-assessment.csv",
@@ -259,7 +259,7 @@
     "absolute_decay": "GOLD_UAH-absolute-decay.csv",
     "absolute_decay_sha256": "7f981f102da7aaabe5c3dd48a369a6e7e6f73fb373efc000516941fbbd9335d0",
     "report_zh": "GOLD_UAH.zh.html",
-    "report_zh_sha256": "fecd3af0f7b122cf92a12f68a12683216023522ab8b24fdf3f9715cc95ddd5e2"
+    "report_zh_sha256": "4fbdb4e83e22852399c8d7a83ac881afcbc2586cf25666c7243e60da13667374"
   },
   {
     "dataset": "SILVER_UAH",
@@ -269,7 +269,7 @@
     "excess_kurtosis": 15.893445711967857,
     "report": "SILVER_UAH.html",
     "assessment_rule_version": "7",
-    "report_sha256": "ea6e4a6e82700423fbdc3b046623d1de89956a9d9782d5ce69f87128892a3e36",
+    "report_sha256": "dcf09440653ae00f15d8c28efc0a420b1cb0c86af8c725b119f6d9d07269bc39",
     "summary": "SILVER_UAH-summary.csv",
     "summary_sha256": "71c734ea56d63fbd44515718fdf93e5acc3b5d7fc71aa907755610ece5f633f0",
     "assessment": "SILVER_UAH-assessment.csv",
@@ -285,7 +285,7 @@
     "absolute_decay": "SILVER_UAH-absolute-decay.csv",
     "absolute_decay_sha256": "7878ec73d3823b9c18dad559d961dc1e63f9320448eb5ce77590a2e99689858b",
     "report_zh": "SILVER_UAH.zh.html",
-    "report_zh_sha256": "f240c2ab13acf7238de76cdf84680c373a9568b7eaaf8b3781a5f4647766bac6"
+    "report_zh_sha256": "2ed5e68b0c42be54a94596d6b0c2e23d8d100877bf410bde9b946188bdfb32f1"
   },
   {
     "dataset": "BTC_FUT_202512",
@@ -294,7 +294,7 @@
     "n_returns": 1463,
     "excess_kurtosis": 4.41157054348838,
     "report": "BTC_FUT_202512.html",
-    "report_sha256": "cf159babaad5b88f00b6bd891d5c3c6de8a9aed3d977b59421e7aeb2afb7cdbb",
+    "report_sha256": "0c7eae3c38830ea0ace263bfc93ef5d34d0ab584b4097299033fa0138397f566",
     "summary": "BTC_FUT_202512-summary.csv",
     "summary_sha256": "6780726190da5519d9eece6601e00c2ea33dfbf36c90c0ab0b018728baff0131",
     "assessment": "BTC_FUT_202512-assessment.csv",
@@ -319,7 +319,7 @@
     "absolute_decay": "BTC_FUT_202512-absolute-decay.csv",
     "absolute_decay_sha256": "edf304097d382f809b7cc4e24c167ede4d09edf076be1b7fbdf407d1c27ad5cf",
     "report_zh": "BTC_FUT_202512.zh.html",
-    "report_zh_sha256": "9c959d351730288bbaf73e80238bbe9d4d4ebefd2b936765454b31e126797fc3"
+    "report_zh_sha256": "c014ba2a554a2dc207dd5498278dee9fa7285ac6dae5b944b62d704235140d37"
   },
   {
     "dataset": "ETH_FUT_202512",
@@ -328,7 +328,7 @@
     "n_returns": 1463,
     "excess_kurtosis": 3.9623764470538614,
     "report": "ETH_FUT_202512.html",
-    "report_sha256": "03ee6becd7e50c0bd58e1c98194ac8a208d14810e05a3e1eefe7fffe2483a799",
+    "report_sha256": "4d31a5759b0fd6c7c83e2e77e51b5a5e5dbb364c9576817fe2741865749350c4",
     "summary": "ETH_FUT_202512-summary.csv",
     "summary_sha256": "549639a22334f98979f1cc609c96e7643e4ca8a5f07dc26fda0955652b523676",
     "assessment": "ETH_FUT_202512-assessment.csv",
@@ -353,6 +353,6 @@
     "absolute_decay": "ETH_FUT_202512-absolute-decay.csv",
     "absolute_decay_sha256": "3d151f3a8a6139007fc46cbef1d00812db52e6042403b4d864903d65baa1c175",
     "report_zh": "ETH_FUT_202512.zh.html",
-    "report_zh_sha256": "10dba19125577431c5fcbca782ec3498f147f78b344f78e5df32e719fd1a5705"
+    "report_zh_sha256": "bf8a06d345e495fd2a5b96cd948478ad6765490a159b7a0e02e626dbce08701d"
   }
 ]
