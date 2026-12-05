@@ -2,10 +2,10 @@
 
 <p align="center">A Python toolkit for empirical financial analysis and market simulation evaluation.</p>
 
-<p align="center"><img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-285B78">
-  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-32736B"></a>
-  <img alt="11 Stylized Facts" src="https://img.shields.io/badge/Stylized_Facts-11-285B78">
-  <a href="https://github.com/dingv/financial-stylized-facts/releases/latest"><img alt="GitHub release" src="https://img.shields.io/github/v/release/dingv/financial-stylized-facts?color=32736B"></a></p>
+<p align="center"><img alt="Python 3.10+" src="examples/reports/images/badge-python.svg">
+  <a href="LICENSE"><img alt="MIT License" src="examples/reports/images/badge-license.svg"></a>
+  <img alt="11 Stylized Facts" src="examples/reports/images/badge-facts.svg">
+  <a href="https://github.com/dingv/financial-stylized-facts/releases/tag/v0.17.0"><img alt="GitHub release" src="examples/reports/images/badge-release.svg"></a></p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README_CN.md">简体中文</a> · <a href="#documentation">Documentation</a> · <a href="#demo-reports">Demo reports</a></p>
 
