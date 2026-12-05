@@ -90,7 +90,7 @@ def long_memory_diagnostics(sampled, config):
     family_size = window_count*sum(q>0 for q in config.long_memory_bandwidths)
     work = sum(len(g) for _,g in segments)*3*sum(q+1 for q in config.long_memory_bandwidths)
     result.update(planned_windows=window_count, planned_family_size=family_size, estimated_work=work)
-    if window_count>config.long_memory_max_windows or work>config.long_memory_max_work:
+    if window_count>config.limit("long_memory_max_windows") or work>config.limit("long_memory_max_work"):
         result.update(status="budget_exceeded", reason="窗口数或预计工作量超过上限，整项跳过，不挑选较长或更显著的片段")
         return result
     for segment,(session,g) in enumerate(segments,1):

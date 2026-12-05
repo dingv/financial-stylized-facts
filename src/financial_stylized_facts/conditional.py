@@ -1,6 +1,7 @@
 """Gaussian QMLE GARCH(1,1) residual diagnostics, never bridging missing data."""
 from importlib.metadata import version
 import warnings
+import logging
 
 import numpy as np
 
@@ -96,9 +97,10 @@ def conditional_diagnostics(sampled, config, seed_key=""):
                "start": str(frame.timestamp.iloc[0]), "end": str(frame.timestamp.iloc[-1])}
         if len(frame) < config.garch_min_points:
             row.update(status="insufficient_data", reason=f"连续收益少于 {config.garch_min_points} 条")
-        elif attempted >= config.garch_max_segments or consumed+len(frame) > config.garch_max_points:
+        elif attempted >= config.limit("garch_max_segments") or consumed+len(frame) > config.limit("garch_max_points"):
             row.update(status="resource_limit", reason="超过本路径 GARCH 拟合段数或总样本上限；未截断或抽取该段")
         else:
+            logging.getLogger(__name__).info("GARCH segment %d (%d returns), eligible segments %d", number, len(frame), planned_family)
             attempted += 1
             consumed += len(frame)
             try:
@@ -115,6 +117,9 @@ def conditional_diagnostics(sampled, config, seed_key=""):
                 row.update(status="fit_failed", reason=f"拟合失败：{exc}")
         result["segments"].append(row)
     successful = sum(s["status"] == "computed" for s in result["segments"])
+    result["minimum_adjusted_p"] = min(1., planned_family/(config.conditional_bootstrap_reps+1)) if config.conditional_bootstrap_reps and planned_family else None
+    result.update(total_segments=len(result["segments"]), eligible_segments=planned_family,
+                  fitted_segments=successful, unevaluated_segments=len(result["segments"])-successful)
     result["attempted_segments"] = attempted
     result["attempted_points"] = consumed
     result["evaluated_fraction"] = result["n_evaluated"]/result["total_valid_returns"] if result["total_valid_returns"] else None
@@ -123,6 +128,9 @@ def conditional_diagnostics(sampled, config, seed_key=""):
     else:
         result.update(status="not_computable", reason="没有完成可用的 GARCH 拟合；请查看各段原因")
     finalize_conditional(result, planned_family)
+    if len(result["segments"]) > 1:
+        from .conditional_inference import overall_reference
+        result["overall_reference"] = overall_reference(result["segments"], planned_family)
     result['uncertainty'] = {'method':'gaussian_garch_simulate_refit', 'planned_segment_family':planned_family,
                              'estimated_work':reference_budget[0], 'replications':config.conditional_bootstrap_reps}
     return result, plots

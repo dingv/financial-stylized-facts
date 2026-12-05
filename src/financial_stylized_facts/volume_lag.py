@@ -49,11 +49,11 @@ def volume_lag_diagnostics(sampled, config):
             inference_work = slots*2*(2*limit+1)*(config.hac_bandwidth+1)
     result["estimated_point_work"] = point_work
     result["inference"]["estimated_work"] = inference_work
-    if point_work > config.inference_max_work:
+    if point_work > config.limit("inference_max_work"):
         result.update(status="resource_limit", reason="量价滞后点估计工作量超过 inference_max_work；未缩短样本")
         result["inference"].update(status="resource_limit", reason=result["reason"])
         return result
-    infer = config.dependence_inference != "off" and inference_work <= config.inference_max_work
+    infer = config.dependence_inference != "off" and inference_work <= config.limit("inference_max_work")
     if config.dependence_inference != "off" and not infer:
         result["inference"].update(status="resource_limit", reason="量价滞后区间工作量超过 inference_max_work；保留点估计")
     for proxy, transform in [("absolute", np.abs), ("squared", np.square)]:
@@ -157,7 +157,7 @@ def contemporaneous_intervals(config, marginal, lagged, *, sampled=None, seed_ke
             ys = [g.log_return.abs().to_numpy(float) for g in frames]
             n = sum(np.count_nonzero(np.isfinite(x) & np.isfinite(y)) for x,y in zip(xs,ys))
             bw = automatic_bandwidth(n,0) if config.hac_bandwidth == "auto" else config.hac_bandwidth
-            if len(sampled)*(bw+1) <= config.inference_max_work:
+            if len(sampled)*(bw+1) <= config.limit("inference_max_work"):
                 estimate,scores,n = pearson_influence(xs,ys,0)
                 row = primary_interval(estimate,scores,n,family="volume_lag",proxy="absolute",lag=0,config=config)
         intervals["pearson"] = dict(row or dict(lower=None, upper=None, status=inference.get("status","not_computable"),

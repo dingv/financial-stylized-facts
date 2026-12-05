@@ -848,7 +848,7 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
             for test in ref.get('tests',[]) or [{}]:
                 reference_rows.append({'asset_id':asset,'path_id':path,'segment':segment['segment'],
                     'status':ref.get('status',segment['status']),'reason':ref.get('reason',segment.get('reason')),
-                    'replications':ref.get('reps'),'failed_refits':ref.get('failed_reps'),
+                    'replications':ref.get('reps'),'completed_refits':ref.get('completed_reps'),'failed_refits':ref.get('failed_reps'),
                     'joint_tail_p':ref.get('joint_tail_p'),'family_adjusted_tail_p':ref.get('family_adjusted_tail_p'),
                     'adequacy_p':ref.get('adequacy_p'),'tail_supported':ref.get('tail_supported'),**test})
         for row in diagnostics["volatility_persistence"]["loglog_decay"]["rows"]:
@@ -892,7 +892,10 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
                       "passage_window":lag_label(config,config.first_passage_horizon),
                       "range_label": human_timestamp(quality["start"], config)+" — "+human_timestamp(quality["end"], config)})
         summary_rows.append({"asset_id": asset, "path_id": path, **quality, **{k: metrics[k] for k in ["mean", "std", "zero_fraction", "excess_kurtosis", "status", "reason"]}})
-        summary_rows[-1].update(skewness=diagnostics["asymmetry"]["skewness"],
+        summary_rows[-1].update(quantile_skewness=diagnostics["asymmetry"]["quantile_skewness"],
+                                quantile_skewness_reason=diagnostics["asymmetry"].get("quantile_skewness_reason"),
+                                iqr=diagnostics["asymmetry"].get("iqr"),
+                                skewness=diagnostics["asymmetry"]["skewness"],
                                 exceedance_fraction=diagnostics["intermittency"]["exceedance_fraction"])
         volume = diagnostics["volume_volatility"]
         for proxy, estimate in volume["correlations"].items():

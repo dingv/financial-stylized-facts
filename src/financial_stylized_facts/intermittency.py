@@ -1,5 +1,6 @@
 """Extreme-event dispersion against within-segment exchangeability."""
 import hashlib
+import logging
 import numpy as np
 from .conditional import continuous_segments
 
@@ -127,25 +128,23 @@ def intermittency_test(sampled, config, seed_key=''):
                   eligible_windows=[],alpha=alpha,p_value=None,t=None,strongest_window=None,
                   rows=[],waiting=waiting)
     # Offsets predefine the same non-overlapping complete windows for every draw.
-    offset = np.cumsum([0]+[len(a) for a in arrays])
-    starts, relevant = [], []
+    relevant = []
     for w in windows:
-        first = np.concatenate([lo+np.arange((hi-lo)//w)*w for lo,hi in zip(offset,offset[1:])]) if n else np.empty(0,int)
+        complete = sum(len(a)//w for a in events)
         counts = np.concatenate([a[:len(a)//w*w].reshape(-1,w).sum(axis=1) for a in events]) if n else []
-        retained, ne = len(first)*w, int(np.sum(counts))
+        retained, ne = complete*w, int(np.sum(counts))
         reasons = []
-        if len(first) < 20:
-            reasons.append(f"完整窗口 {len(first)} 个，至少需要 20 个")
+        if complete < 20:
+            reasons.append(f"完整窗口 {complete} 个，至少需要 20 个")
         if ne < MIN_EVENTS:
             reasons.append(f"窗口内有 {ne} 次事件，至少需要 10 次")
         ready = not reasons
-        row = dict(window=w,windows=len(first),retained_returns=retained,omitted_returns=n-retained,
+        row = dict(window=w,windows=complete,retained_returns=retained,omitted_returns=n-retained,
                    events=ne,fano=fano(counts) if ready else None,status="eligible" if ready else "insufficient_data",
                    reason="，".join(reasons) or None, family_size=len(windows),
                    null_lower=None,null_upper=None,p_value=None,family_adjusted_p=None,reject=False,z=None)
         result["rows"].append(row)
-        if len(first)>=20 and result["total_events"]>=MIN_EVENTS:
-            starts.append(first)
+        if complete>=20 and result["total_events"]>=MIN_EVENTS:
             relevant.append(row)
     eligible = [row for row in relevant if row["status"]=="eligible"]
     result["eligible_windows"] = [row["window"] for row in eligible]
@@ -155,37 +154,48 @@ def intermittency_test(sampled, config, seed_key=''):
         result["reason"] = f"全路径只有 {result['total_events']} 次极端事件，至少需要 10 次"
     if not eligible and waiting["n"]<2:
         return result
-    cost = max(1,n+sum(map(len,starts))+waiting["n"])
-    max_attempts = config.permutation_max_work//cost
-    matrix = np.empty((min(reps,max_attempts)+1,len(eligible)))
+    cost = max(1,n+sum(row["windows"] for row in relevant)+waiting["n"])
+    max_attempts = None if config.permutation_max_work is None else config.permutation_max_work//cost
+    result.update(planned_minimum_work=reps*cost, max_attempts=max_attempts,
+                  sampler="uniform_event_positions_v1")
+    matrix = np.empty((reps+1,len(eligible)))
     matrix[0] = [row["fano"] for row in eligible]
-    # A bounded, fixed grid for the pointwise null envelope. The observed step curve is exact.
     limit = max((len(a)-1 for a in arrays),default=1)
     grid = np.unique(np.rint(np.geomspace(1,max(limit,1),min(limit,128))).astype(int))
     refs = []
     rng = np.random.default_rng(seed)
-    while result["accepted"]<reps and max_attempts>=reps and result["attempts"]<max_attempts:
-        count = min(max(1,min(64,200000//max(n,1))), reps-result["accepted"],max_attempts-result["attempts"])
-        shuffled = [rng.permuted(np.broadcast_to(a,(count,len(a))),axis=1) for a in events]
-        prefix = np.zeros((count,n+1),dtype=np.int64)
-        np.cumsum(np.concatenate(shuffled,axis=1),axis=1,out=prefix[:,1:])
-        accept = np.ones(count,bool)
-        columns = []
-        for row, first in zip(relevant,starts):
-            counts = prefix[:,first+row["window"]]-prefix[:,first]
-            totals = counts.sum(axis=1)
-            ready = row["status"]=="eligible"
-            accept &= (totals>=MIN_EVENTS)==ready
-            if ready:
-                columns.append(counts.var(axis=1,ddof=1)*len(first)/np.maximum(totals,1))
-        a,b = result["accepted"],result["accepted"]+int(accept.sum())
-        if columns:
-            matrix[1+a:1+b] = np.column_stack(columns)[accept]
-        if waiting["n"]>=2:
-            for i in np.flatnonzero(accept):
-                tau = np.sort(np.concatenate([np.diff(np.flatnonzero(part[i])) for part in shuffled]))
+    sizes = np.array([len(a) for a in events])
+    numbers = [int(a.sum()) for a in events]
+    owners = np.repeat(np.arange(len(events)),numbers)
+    inside = owners[1:] == owners[:-1]
+    geometry = []
+    for row in relevant:
+        w = row["window"]
+        bins = sizes//w
+        geometry.append((row,(bins*w)[owners],np.r_[0,np.cumsum(bins)[:-1]][owners]))
+    while result["accepted"] < reps:
+        if max_attempts is not None and (max_attempts < reps or result["attempts"] >= max_attempts):
+            break
+        positions = np.concatenate([np.sort(rng.choice(len(a),e,replace=False)) for a,e in zip(events, numbers)])
+        result["attempts"] += 1
+        if result["attempts"] % 10000 == 0:
+            logging.getLogger(__name__).info("SF5 accepted %d/%d after %d attempts", result["accepted"], reps, result["attempts"])
+        values = []
+        for row, ends, offsets in geometry:
+            bins = (positions//row["window"] + offsets)[positions < ends]
+            retained = len(bins)
+            if (retained >= MIN_EVENTS) != (row["status"] == "eligible"):
+                break
+            if retained >= MIN_EVENTS:
+                counts = np.diff(np.r_[0, np.flatnonzero(np.diff(bins)) + 1, retained])
+                m = row["windows"]
+                values.append((int(counts@counts)-retained**2/m)*m/((m-1)*retained))
+        else:
+            result["accepted"] += 1
+            matrix[result["accepted"]] = values
+            if waiting["n"] >= 2:
+                tau = np.sort(np.diff(positions)[inside])
                 refs.append(1-np.searchsorted(tau,grid)/len(tau))
-        result.update(accepted=b,attempts=result["attempts"]+count)
     result["estimated_work"] = result["attempts"]*cost
     if not reps or result["accepted"]<reps:
         status,reason = ("disabled","置换检验已关闭") if not reps else ("budget_exceeded","工作量上限不足以完成全部条件置换")

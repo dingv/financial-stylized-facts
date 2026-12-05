@@ -203,3 +203,9 @@ for group in result["groups"]:
 各项原始统计、区间、样本量和原因保存在 `results.json` 与对应 CSV；旧版 `findings` 和 `observations.csv` 仍保留，便于已有代码继续使用。新增三项证据的明细分别见 `intermittency.csv`、`conditional_inference.csv`、`decay_models.csv`。
 
 参考：[Cont (2001)](https://doi.org/10.1080/713665670)、[Newey & West (1987)](https://doi.org/10.2307/1913610)、[Lo (1991)](https://doi.org/10.2307/2938368)、[SciPy 峰度定义](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kurtosis.html)、[statsmodels ACF 定义](https://www.statsmodels.org/stable/generated/statsmodels.tsa.stattools.acf.html)。完整书目见[参考文献](references.md)。
+
+### 多交易日计算与资源配置
+
+默认完成所有合格窗口、连续段和预设重复。各项 `*_max_work`、`garch_max_points`、`garch_max_segments` 和 `long_memory_max_windows` 默认为 `None`，也可以在 Python API 中指定正整数。CLI 使用对应的连字符参数，例如 `--permutation-max-work 20000000`。采样网格保护、GARCH 优化器最大迭代次数、最少样本与有效重复要求仍然适用。每个交易段独立处理；当日分钟收益不足 500 条时，该段不参与 GARCH。SF7 跨段检验保留按计划段数的校正，多段时会更保守。
+
+SF5 在每段均匀无放回抽取固定数量的事件位置；所有窗口和等待间隔共用同一组位置，仅接受与观测资格集合一致的排列。新算法固定种子可复现，与历史稠密洗牌的随机序列可能不同。JSON 记录抽样器、尝试与接受次数、计划工作量和显式预算。CLI 在长任务运行时报告 GARCH 段和 Bootstrap 尺度。

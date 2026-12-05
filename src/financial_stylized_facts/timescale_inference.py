@@ -85,7 +85,7 @@ def timescale_means(curve, pairs, config):
     block = config.ci_block(diff["minimum_pairs"], max(1, int(np.cbrt(diff["minimum_pairs"]))))
     bandwidth = automatic_bandwidth(diff["minimum_pairs"], k) if config.hac_bandwidth == "auto" else config.hac_bandwidth
     work = n*(2*k+3*(bandwidth+1)) if config.correlation_method == "hac" else k*n*(1+config.ci_reps)
-    if config.dependence_inference == "off" or work > config.inference_max_work:
+    if config.dependence_inference == "off" or work > config.limit("inference_max_work"):
         disabled = config.dependence_inference == "off"
         for row in rows.values():
             row.update(status="disabled" if disabled else "resource_limit",

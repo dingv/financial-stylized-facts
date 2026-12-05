@@ -107,7 +107,7 @@ for group in result["groups"]:
 
 第 5 项默认使用 `AnalysisConfig(intermittency_quantile="auto")`。固定阈值可用 `fsf analyze ... --intermittency-quantile 0.99` 或 `AnalysisConfig(intermittency_quantile=0.99)`，数值范围为 [0.9, 1)。旧转换清单中的数值按固定阈值处理。真实与模拟市场宜固定同一分位数；使用 auto 时先核对最终分位数。JSON 及 `intermittency_global.csv` 记录请求值、实际分位数、尝试过的阈值与事件数，以及选择原因。
 
-相关参数：`--intermittency-windows 10 20 30 40 50 60 80 100`、`--intermittency-quantile auto`、`--permutation-reps 999`、`--conditional-bootstrap-reps 199`。次数设为 0 可关闭相应随机参照。资源上限为 `--permutation-max-work 20000000`、`--conditional-bootstrap-max-work 2000000`，按每条路径分别计；完整原因保存在 JSON。
+相关参数：`--intermittency-windows 10 20 30 40 50 60 80 100`、`--intermittency-quantile auto`、`--permutation-reps 999`、`--conditional-bootstrap-reps 199`。次数设为 0 可关闭相应随机参照。可选资源上限示例为 `--permutation-max-work 20000000`、`--conditional-bootstrap-max-work 2000000`，按每条路径分别计；完整原因保存在 JSON。
 
 主要相关检验明细见 `primary_dependence_intervals.csv`，包含实际带宽、配对数、样本门槛和 Holm 校正 p。第 3 项多尺度普通偏度见 `skewness_scales.csv` 和 `asymmetry.scales`，基础尺度的分位数偏度区间保留在边际区间输出中；`inference_status` 区分已计算、部分计算和不可用，稳定性单独记录。方法及开源实现对照见[评估方法](assessment-methods.md)。
 
@@ -132,3 +132,9 @@ fsf analyze prices.csv --output /tmp/mbb-report --frequency 5min --timezone UTC 
 | `--ci-sensitivity` | 显式选择主要方法时，额外计算原有多带宽 HAC 稳定性对照，写入数值结果。auto 保留旧带宽对照。 |
 
 第 9 项的 `leverage_means.csv` 给出两种代理的 future、past 和 difference 共六行，包括 K、最少配对数、估计值、区间、实际方法与不可用原因。JSON 同步保存在 `groups[].dependence_uncertainty.leverage_means`。逐 lag 曲线和 lag 1 保存在 `leverage.csv`。逐 lag 的主要区间见 `primary_dependence_intervals.csv`，带宽对照见 `dependence_intervals.csv`，量价滞后见 `volume_lag_intervals.csv`。边际统计见 `uncertainty.csv`，多尺度峰度与左右尾指数见 `scale_intervals.csv`。详细状态、阈值、种子及样本范围见 `results.json`。分日数据应提供正确的 session_id；连续采样模式按声明的交易段分析，隔夜交易日历需由数据提供。
+
+### 多交易日计算与资源配置
+
+默认完成所有合格窗口、连续段和预设重复。各项 `*_max_work`、`garch_max_points`、`garch_max_segments` 和 `long_memory_max_windows` 默认为 `None`，也可以在 Python API 中指定正整数。CLI 使用对应的连字符参数，例如 `--permutation-max-work 20000000`。采样网格保护、GARCH 优化器最大迭代次数、最少样本与有效重复要求仍然适用。每个交易段独立处理；当日分钟收益不足 500 条时，该段不参与 GARCH。SF7 跨段检验保留按计划段数的校正，多段时会更保守。
+
+SF5 在每段均匀无放回抽取固定数量的事件位置；所有窗口和等待间隔共用同一组位置，仅接受与观测资格集合一致的排列。新算法固定种子可复现，与历史稠密洗牌的随机序列可能不同。JSON 记录抽样器、尝试与接受次数、计划工作量和显式预算。CLI 在长任务运行时报告 GARCH 段和 Bootstrap 尺度。

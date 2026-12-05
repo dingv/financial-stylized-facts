@@ -1,4 +1,5 @@
 """Separate continuous Pareto fits for gains and losses (Clauset et al., 2009)."""
+import logging
 import numpy as np
 from scipy.optimize import minimize_scalar
 from scipy.special import log_ndtr
@@ -98,9 +99,10 @@ def tail_diagnostics_by_scale(sampled, config, key, scale_rows, base_pairs):
 
     scales = {}
     paired_open = True
-    budget = config.bootstrap_max_work
+    budget = config.limit("bootstrap_max_work")
     for summary in effective_scales(scale_rows):
         factor = summary["factor"]
+        logging.getLogger(__name__).info("Bootstrap aggregation scale %d (%d draws)", factor, config.ci_reps)
         chunks, _ = aggregate_returns(segments, factor)
         runs = []
         for chunk in chunks:
@@ -123,7 +125,7 @@ def tail_diagnostics_by_scale(sampled, config, key, scale_rows, base_pairs):
             paired_open = False
             full["pair_reason"] = reason or "初始化后配对收益不足 100 条"
             continue
-        paired_budget = budget // 2
+        paired_budget = budget // 2 if np.isfinite(budget) else budget
         for field in ("raw", "standardized_residual"):
             estimate, cost = scale_estimates([pair[field] for pair in pairs], config,
                                              key+"-paired", factor, paired_budget)
@@ -136,11 +138,11 @@ def fit_scale_segments(runs, config):
     from .conditional import fit_garch
 
     pairs, attempts, consumed = [], 0, 0
-    reason = "连续段未达到 GARCH 最低样本数"
+    reason = f"连续段未达到 GARCH 最低样本数（{config.garch_min_points} 条）"
     for run in runs:
         if len(run) < config.garch_min_points:
             continue
-        if attempts >= config.garch_max_segments or consumed + len(run) > config.garch_max_points:
+        if attempts >= config.limit("garch_max_segments") or consumed + len(run) > config.limit("garch_max_points"):
             reason = "超过 GARCH 拟合预算"
             continue
         attempts += 1
@@ -178,7 +180,7 @@ def scale_estimates(runs, config, key, factor, budget):
         row["reason"] = "HAC 未实现峰度和尾部阈值重拟合区间"
         return row, 0
     cost = len(x)*config.ci_reps
-    if not cost or cost > budget:
+    if not cost or (budget is not None and cost > budget):
         row["status"] = "disabled" if not cost else "resource_limit"
         row["reason"] = "关闭重抽样" if not cost else "超出路径重抽样预算"
         return row, 0

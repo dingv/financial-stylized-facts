@@ -30,40 +30,40 @@ class AnalysisConfig:
     coarse_factor: int | str = "auto"
     conditional_model: str = "auto"
     garch_min_points: int = 500
-    garch_max_points: int = 100000
-    garch_max_segments: int = 8
+    garch_max_points: int | None = None
+    garch_max_segments: int | None = None
     garch_max_iter: int = 500
     garch_burn: int = 50
     bootstrap_reps: int = 399
     bootstrap_block_lengths: tuple[int, ...] = (10, 20, 40)
     bootstrap_seed: int = 20261103
-    bootstrap_max_work: int = 20000000
+    bootstrap_max_work: int | None = None
     dependence_inference: str = "hac"
     inference_max_lag: int = 10
     inference_min_pairs: int = 200
     hac_bandwidths: tuple[int, ...] = (10, 20, 40)
-    inference_max_work: int = 100000000
+    inference_max_work: int | None = None
     first_passage: str = "on"
     first_passage_horizon: int = 20
     first_passage_thresholds: tuple[float, ...] = (1., 2., 3.)
     first_passage_unit: str = "sigma"
     first_passage_min_starts: int = 20
-    first_passage_max_work: int = 20000000
+    first_passage_max_work: int | None = None
     long_memory: str = "on"
     long_memory_bandwidths: tuple[int, ...] = (0,10,20,40)
     long_memory_min_points: int = 512
-    long_memory_max_windows: int = 128
-    long_memory_max_work: int = 20000000
+    long_memory_max_windows: int | None = None
+    long_memory_max_work: int | None = None
 
     intermittency_windows: tuple[int, ...] = (10, 20, 30, 40, 50, 60, 80, 100)
     intermittency_quantile: float | str = "auto"
     permutation_reps: int = 999
-    permutation_max_work: int = 20000000
+    permutation_max_work: int | None = None
     conditional_bootstrap_reps: int = 199
-    conditional_bootstrap_max_work: int = 2000000
+    conditional_bootstrap_max_work: int | None = None
 
     decay_bootstrap_reps: int = 1000
-    decay_bootstrap_max_work: int = 100000000
+    decay_bootstrap_max_work: int | None = None
 
     ci_method: str = "auto"
     confidence_level: float = .95
@@ -121,6 +121,11 @@ class AnalysisConfig:
             return (2, 10), "event_observations"
         return (1, 10), "include_first_lag"
 
+    def limit(self, name):
+        """Numeric bound for comparisons; None remains null in saved configuration."""
+        value = getattr(self, name)
+        return float("inf") if value is None else value
+
     def validate(self):
         if type(self.ci_sensitivity) is not bool:
             raise ValueError("ci_sensitivity 应为布尔值")
@@ -148,46 +153,46 @@ class AnalysisConfig:
             value = getattr(self,name)
             if isinstance(value,bool) or not isinstance(value,Integral) or (value != 0 and not 99<=value<=9999):
                 raise ValueError(f"{name} 为 0（关闭）或 99–9999")
-        for name in ["permutation_max_work", "conditional_bootstrap_max_work", "decay_bootstrap_max_work"]:
-            value = getattr(self,name)
-            if isinstance(value,bool) or not isinstance(value,Integral) or value<1:
-                raise ValueError(f"{name} 必须为正整数")
-        if self.long_memory not in {"on","off"}:
-            raise ValueError("long_memory 必须为 on/off")
-        for name in ["long_memory_min_points","long_memory_max_windows","long_memory_max_work"]:
-            value = getattr(self,name)
-            if isinstance(value,bool) or not isinstance(value,Integral) or value<1:
-                raise ValueError(f"{name} 必须为正整数")
-        if self.long_memory_min_points<128 or self.long_memory_max_windows>2048:
-            raise ValueError("long_memory_min_points 至少 128，窗口数上限不能超过 2048")
+        for name in (
+            "garch_max_points", "garch_max_segments", "bootstrap_max_work", "inference_max_work",
+            "first_passage_max_work", "long_memory_max_windows", "long_memory_max_work",
+            "permutation_max_work", "conditional_bootstrap_max_work", "decay_bootstrap_max_work",
+        ):
+            value = getattr(self, name)
+            if value is not None and (isinstance(value, bool) or not isinstance(value, Integral) or value < 1):
+                raise ValueError(f"{name} requires a positive integer or None")
+        if self.long_memory not in {"on", "off"}:
+            raise ValueError("long_memory requires on/off")
+        if isinstance(self.long_memory_min_points, bool) or not isinstance(self.long_memory_min_points, Integral) or self.long_memory_min_points < 128:
+            raise ValueError("long_memory_min_points must be at least 128")
         bands = self.long_memory_bandwidths
         if not isinstance(bands,(list,tuple)) or not bands or len(bands)>6 or any(isinstance(q,bool) or not isinstance(q,Integral) or not 0<=q<=1000 for q in bands) or list(bands)!=sorted(set(bands)):
             raise ValueError("long_memory_bandwidths 必须为严格递增的 0–1000 整数，最多 6 项")
-        for name in ["first_passage_horizon", "first_passage_min_starts", "first_passage_max_work"]:
+        for name in ["first_passage_horizon", "first_passage_min_starts"]:
             if isinstance(getattr(self,name),bool) or not isinstance(getattr(self,name),Integral):
                 raise ValueError(f"{name} 必须为整数")
         if self.first_passage not in {"on","off"} or self.first_passage_unit not in {"sigma","log_return"}:
             raise ValueError("first_passage 为 on/off，first_passage_unit 为 sigma/log_return")
-        if not 1<=self.first_passage_horizon<=2000 or self.first_passage_min_starts<2 or self.first_passage_max_work<1:
+        if not 1<=self.first_passage_horizon<=2000 or self.first_passage_min_starts<2:
             raise ValueError("首达时间 horizon 为 1–2000，最少起点数至少 2，工作量上限为正")
         thresholds = self.first_passage_thresholds
         if not isinstance(thresholds,(list,tuple)) or not thresholds or len(thresholds)>4 or any(isinstance(x,bool) or not isinstance(x,Real) or not np.isfinite(x) or x<=0 for x in thresholds) or list(thresholds)!=sorted(set(thresholds)):
             raise ValueError("首达阈值必须为有限正数、严格递增，最多 4 项")
         if not isinstance(self.allow_missing_prices, bool):
             raise ValueError("allow_missing_prices 必须为布尔值")
-        for name in ["max_lag", "min_pairs", "max_grid_points", "rms_window", "volatility_max_lag", "stability_blocks", "garch_min_points", "garch_max_points", "garch_max_segments", "garch_max_iter", "garch_burn", "bootstrap_reps", "bootstrap_seed", "bootstrap_max_work", "inference_max_lag", "inference_min_pairs", "inference_max_work"]:
+        for name in ["max_lag", "min_pairs", "max_grid_points", "rms_window", "volatility_max_lag", "stability_blocks", "garch_min_points", "garch_max_iter", "garch_burn", "bootstrap_reps", "bootstrap_seed", "inference_max_lag", "inference_min_pairs"]:
             if isinstance(getattr(self, name), bool) or not isinstance(getattr(self, name), Integral):
                 raise ValueError(f"{name} 必须为整数")
         if self.dependence_inference not in {"hac", "off"}:
             raise ValueError("dependence_inference 必须为 hac 或 off")
-        if not 1 <= self.inference_max_lag <= 100 or self.inference_min_pairs < 20 or self.inference_max_work < 1:
+        if not 1 <= self.inference_max_lag <= 100 or self.inference_min_pairs < 20:
             raise ValueError("推断最大 lag 为 1–100，至少 20 个配对，工作量上限为正")
         bands = self.hac_bandwidths
         if not bands or len(bands)>4 or any(isinstance(x,bool) or not isinstance(x,Integral) or not 0<=x<=1000 for x in bands) or list(bands)!=sorted(set(bands)):
             raise ValueError("hac_bandwidths 为严格递增的 0–1000 整数，最多 4 项")
         if self.bootstrap_reps != 0 and not 200 <= self.bootstrap_reps <= 10000:
             raise ValueError("bootstrap_reps 为 0（关闭）或 200–10000")
-        if self.bootstrap_seed < 0 or self.bootstrap_max_work < 1:
+        if self.bootstrap_seed < 0:
             raise ValueError("bootstrap_seed 不能为负，bootstrap_max_work 必须为正")
         blocks = self.bootstrap_block_lengths
         if not blocks or len(blocks) > 6 or any(isinstance(x, bool) or not isinstance(x, Integral) or x < 2 or x > 10000 for x in blocks):
@@ -196,9 +201,9 @@ class AnalysisConfig:
             raise ValueError("bootstrap_block_lengths 必须严格递增")
         if self.conditional_model not in {"auto", "off"}:
             raise ValueError("conditional_model 必须为 auto 或 off")
-        if self.garch_min_points < 100 or self.garch_max_points < self.garch_min_points:
+        if self.garch_min_points < 100 or (self.garch_max_points is not None and self.garch_max_points < self.garch_min_points):
             raise ValueError("GARCH 最少样本不能低于 100，最多样本必须不小于最少样本")
-        if self.garch_max_segments < 1 or not 1 <= self.garch_max_iter <= 10000:
+        if not 1 <= self.garch_max_iter <= 10000:
             raise ValueError("GARCH 段数必须为正，最大优化迭代为 1–10000")
         if not 0 <= self.garch_burn <= self.garch_min_points-4:
             raise ValueError("garch_burn 必须非负且至少保留 4 个最小样本段内的观测")

@@ -168,7 +168,7 @@ def summarize(group, config, sampled):
     elif not fitted:
         text += f" 原因：{conditional['reason']}。"
     add(7, conditional["status"], text,
-        "只比较同段同范围；拟合成功不等于模型充分，残差的峰度也可能升高。不同段不合并成一个结论。", ["conditional_tails"])
+        "只比较同段同范围；拟合成功不等于模型充分，残差的峰度也可能升高。跨段整体检验以各段残差数加权，段间差异见补充结果。", ["conditional_tails"])
 
     quality = group["quality"]
     coverage = f"有效收益 {d['n']} 条；缺失价格 {quality['missing_prices']} 个，沿用价格 {quality['carried_prices']} 个。"

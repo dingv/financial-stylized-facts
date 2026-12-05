@@ -229,6 +229,8 @@ def assess(group, config):
     evidence = {"negative_scales": neg, "positive_scales": pos, "interval_scales": [s["factor"] for s in valid],
                 "quantile": quantile_skew_evidence(group, config),
                 "inference_status": "unavailable" if not valid else "computed" if len(valid)==len(scales) else "partial"}
+    if asym.get("quantile_skewness_reason"):
+        text += " " + asym["quantile_skewness_reason"] + "。"
     add(3, conclusion, label, text, [metric("普通偏度", asym["skewness"]), metric("分位数偏度", asym["quantile_skewness"])],
         level="interval" if valid else "descriptive", evidence=evidence)
     row3 = rows["3"]
@@ -321,6 +323,25 @@ def assess(group, config):
     fitted = [x for x in ct["segments"] if x["status"] == "computed"]
     if not fitted:
         unavailable(7, ct["reason"] or "没有可用 GARCH 残差。", "disabled" if ct["status"] == "disabled" else "insufficient_data")
+    elif "overall_reference" in ct:
+        ref = ct["overall_reference"]
+        if ref["status"] != "computed":
+            unavailable(7,ref["reason"],"insufficient_data")
+        else:
+            diagnostic = ref["adequacy_p"] <= .05
+            supported = ref["joint_tail_p"] <= .05
+            conclusion,label = (("mixed","模型诊断需要检查") if diagnostic else
+                                ("supported","整体条件厚尾有统计支持") if supported else
+                                ("not_detected","整体条件厚尾证据不足"))
+            n = ref["included_segments"]
+            text = (f"{n}/{len(ct['segments'])} 段参与整体检验，覆盖 {ct['n_evaluated']}/{ct['total_valid_returns']} 条收益。"
+                    f"按段内残差数加权，双指标联合 p={ref['joint_tail_p']:.4g}，"
+                    f"整体残差相关诊断 p={ref['adequacy_p']:.4g}。")
+            add(7,conclusion,label,text,[
+                metric("加权段内超额峰度",ref["tests"][0]["estimate"]),
+                metric("加权段内 3σ 尾概率",ref["tests"][1]["estimate"]),
+                metric("整体尾部 p",ref["joint_tail_p"])],level="test",evidence=ref)
+        rows["7"].update(rule_id="sf7.weighted-segments.v1", inference_status=ref["status"], inference_reason=ref["reason"])
     else:
         signs = []
         for segment in fitted:

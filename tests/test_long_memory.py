@@ -108,7 +108,7 @@ def test_disabled_budget_empty_and_reference_only_have_reasons():
 
 @pytest.mark.parametrize("kwargs",[{"long_memory_bandwidths":(40,10)}, {"long_memory_bandwidths":(True,)},
     {"long_memory_bandwidths":()}, {"long_memory_min_points":5}, {"long_memory_min_points":True},
-    {"long_memory_max_work":0}, {"long_memory_max_windows":2049}, {"long_memory":"auto"}])
+    {"long_memory_max_work":0}, {"long_memory_max_windows":0}, {"long_memory":"auto"}])
 def test_configuration_rejects_ambiguous_or_unbounded_inputs(kwargs):
     with pytest.raises(ValueError):
         AnalysisConfig(**kwargs).validate()

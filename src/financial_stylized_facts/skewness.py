@@ -11,7 +11,7 @@ def skewness_by_scale(sampled, scale_rows, config, key):
     segments = [g.log_return.to_numpy()[1:] for _, g in sampled.groupby("session_id", sort=False)]
     eligible = {row["factor"] for row in effective_scales(scale_rows)}
     method = "cbb" if config.ci_method == "auto" else config.ci_method
-    budget = config.bootstrap_max_work
+    budget = config.limit("bootstrap_max_work")
     rows = []
     for scale in scale_rows:
         factor, n = scale["factor"], scale["n"]

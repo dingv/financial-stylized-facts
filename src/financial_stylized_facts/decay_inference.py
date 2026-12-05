@@ -59,7 +59,7 @@ def decay_intervals(result, runs, config):
             work += config.ci_reps*sum(1+len(a)//length for a in runs)
         if config.dependence_inference == "off":
             far.update(status="disabled", reason="相关性区间已关闭")
-        elif work > config.inference_max_work:
+        elif work > config.limit("inference_max_work"):
             far.update(status="resource_limit", reason="超过相关性推断预算")
         else:
             summed = [np.zeros(len(a)) for a in runs]
@@ -89,7 +89,7 @@ def decay_intervals(result, runs, config):
         beta.update(status="degenerate",reason="无可变的完整区块")
         return
     work = (end-4)*(n+reps*sum((len(a)+block-1)//block+1 for a in runs))*6
-    if work > config.decay_bootstrap_max_work:
+    if work > config.limit("decay_bootstrap_max_work"):
         beta.update(status="resource_limit",reason="联合区块重拟合超过工作量上限")
         return
     rng = np.random.default_rng(seed)
