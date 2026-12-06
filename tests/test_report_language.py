@@ -16,6 +16,7 @@ class Structure(HTMLParser):
         self.elements = []
         self.visible = []
         self.badges = []
+        self.images = []
         self.section_ids = []
         self.metric_values = []
         self.in_value = False
@@ -25,6 +26,8 @@ class Structure(HTMLParser):
         a = dict(attrs)
         if tag == "html":
             self.language = a["lang"]
+        if tag == "img":
+            self.images.append(a["src"])
         target = a.get("href", "")
         self.elements.append((tag, a.get("class"), a.get("id"), target if target.startswith("#") else None,
                               a.get("colspan"), a.get("hidden")))
@@ -48,6 +51,7 @@ def test_public_report_parity(chinese):
     zh = Structure(chinese.read_text())
     assert (en.language, zh.language) == ("en", "zh-CN")
     assert en.elements == zh.elements
+    assert en.images and en.images == zh.images
     assert len(en.section_ids) == 11
     assert en.badges == zh.badges and len(en.badges) == 22
     assert en.metric_values == [translate(v) for v in zh.metric_values]
