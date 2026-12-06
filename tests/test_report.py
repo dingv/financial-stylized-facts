@@ -1,4 +1,6 @@
+import base64
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -93,13 +95,25 @@ def test_end_to_end_reports_are_separate_and_safe(tmp_path):
     assert "通用教学文档" in text
     assert all(len(g["findings"]["by_fact"]) == 11 for g in result["groups"])
     assert result["groups"][0]["findings"]["by_fact"]["2"]["status"] == "zero_variance"
-    figures = {p.name for p in (out / "figures").glob("*.png")}
-    english = {name for name in figures if name.endswith(".en.png")}
-    assert len(english) == 29
-    assert figures - english == {name.replace(".en.png", ".png") for name in english}
+    figures = {f.relative_to(out).as_posix() for f in (out / "figures").iterdir()}
+    assert len(figures) == 29
+    assert figures == {name for group in result["groups"] for name in group["figures"].values()}
+    assert not any(name.endswith(".en.png") for name in figures)
     from financial_stylized_facts.english import render_english
     en = render_english(result, out)
     assert '<html lang="en">' in en and "Asymmetry in Time Scales" in en
+    image_sources = r'src="data:image/png;base64,([^"]+)"'
+    embedded = re.findall(image_sources, text)
+    assert embedded == re.findall(image_sources, en)
+
+    # Archived reports may still store a localized PNG alongside the English one.
+    from financial_stylized_facts.report_view import render_report
+    timeline = out / result["groups"][0]["figures"]["timeline"]
+    timeline.rename(timeline.with_suffix(".en.png"))
+    timeline.write_bytes(b"localized placeholder")
+    assert embedded == re.findall(image_sources, render_report(result, out, lang="zh"))
+    assert embedded == re.findall(image_sources, render_english(result, out))
+    assert base64.b64encode(timeline.with_suffix(".en.png").read_bytes()).decode("ascii") in embedded
     tail = pd.read_csv(out/"tail_diagnostics.csv")
     assert set(tail.path_id) == {"constant", "gauss"}
     assert tail[tail.path_id == "constant"].status.eq("zero_variance").all()

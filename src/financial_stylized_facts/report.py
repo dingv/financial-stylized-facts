@@ -1,5 +1,4 @@
 """Self-contained HTML plus reusable numerical exports; no external services."""
-import base64
 from dataclasses import asdict
 from datetime import datetime, timezone
 import hashlib
@@ -49,16 +48,18 @@ def _style(ax):
     ax.tick_params(labelsize=9)
 
 
+def _date_formatter(locator):
+    # Numeric months keep the time axes independent of the system locale.
+    return mdates.ConciseDateFormatter(
+        locator,
+        formats=["%Y", "%m", "%d", "%H:%M", "%H:%M", "%S.%f"],
+        zero_formats=["", "%Y", "%m", "%m-%d", "%H:%M", "%H:%M"],
+        offset_formats=["", "%Y", "%Y-%m", "%Y-%m-%d", "%Y-%m-%d", "%Y-%m-%d %H:%M"],
+    )
+
+
 def _save(fig, path):
-    buffer = BytesIO()
-    fig.savefig(buffer, format="png", dpi=140)
-    path.with_suffix(".en.png").write_bytes(buffer.getvalue())
-    from .chart_language import chinese_labels
-    chinese_labels(fig)
-    buffer = BytesIO()
-    fig.savefig(buffer, format="png", dpi=140)
-    path.write_bytes(buffer.getvalue())
-    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+    fig.savefig(path, dpi=140)
 
 
 def _align_inference(inference, acfs, diagnostics):
@@ -122,7 +123,7 @@ def _inference_band(ax, inference, family, proxy, factor, color="#2563a6"):
 
 
 def _plots(sampled, metrics, acfs, inference, config, directory, group_id):
-    paths, embedded = {}, {}
+    paths = {}
     fig = _figure(height=4.6)
     axes = fig.subplots(2, 1, sharex=True)
     for _, g in sampled.groupby("session_id", sort=False):
@@ -133,11 +134,11 @@ def _plots(sampled, metrics, acfs, inference, config, directory, group_id):
     axes[1].set_xlabel("Time (UTC)")
     locator = mdates.AutoDateLocator(minticks=3, maxticks=6)
     axes[1].xaxis.set_major_locator(locator)
-    axes[1].xaxis.set_major_formatter(mdates.ConciseDateFormatter(locator))
+    axes[1].xaxis.set_major_formatter(_date_formatter(locator))
     for ax in axes:
         _style(ax)
     paths["timeline"] = f"figures/{group_id}-timeline.png"
-    embedded["timeline"] = _save(fig, directory / paths["timeline"])
+    _save(fig, directory / paths["timeline"])
 
     fig = _figure()
     ax = fig.subplots()
@@ -166,7 +167,7 @@ def _plots(sampled, metrics, acfs, inference, config, directory, group_id):
     ax.set_ylabel("Density")
     _style(ax)
     paths["density"] = f"figures/{group_id}-density.png"
-    embedded["density"] = _save(fig, directory / paths["density"])
+    _save(fig, directory / paths["density"])
 
     fig = _figure(height=3.3)
     axes = fig.subplots(1, 3, sharey=True)
@@ -196,8 +197,8 @@ def _plots(sampled, metrics, acfs, inference, config, directory, group_id):
         _style(ax)
     axes[0].set_ylabel("Autocorrelation")
     paths["acf"] = f"figures/{group_id}-acf.png"
-    embedded["acf"] = _save(fig, directory / paths["acf"])
-    return paths, embedded, density
+    _save(fig, directory / paths["acf"])
+    return paths, density
 
 
 def _fmt(value):
@@ -229,14 +230,15 @@ def _tail_plot(diagnostic, directory, group_id):
     for ax in axes:
         _style(ax)
     path = f"figures/{group_id}-tail-diagnostics.png"
-    return {"tail_diagnostics": path}, {"tail_diagnostics": _save(fig, directory/path)}
+    _save(fig, directory / path)
+    return {"tail_diagnostics": path}
 
 
 def _pareto_plots(result, returns, directory, group_id):
     if all(fit["k"] is None for fit in result["daily_or_base"].values()) and not any(
         len(draws) >= 2 for scale in result["scales"].values() for draws in scale["draws"].values()
     ):
-        return {}, {}
+        return {}
     fig = _figure()
     for ax, (side, sign) in zip(fig.subplots(1, 2), (("loss", -1), ("gain", 1))):
         fit = result["daily_or_base"][side]
@@ -251,9 +253,9 @@ def _pareto_plots(result, returns, directory, group_id):
         ax.set(title=side.title()+" tail", xlabel="Log return magnitude (%)", ylabel="Tail survival probability")
         _style(ax)
     paths = {"pareto": f"figures/{group_id}-pareto.png"}
-    images = {"pareto": _save(fig, directory/paths["pareto"])}
+    _save(fig, directory/paths["pareto"])
     if not result["scales"]:
-        return paths, images
+        return paths
     from matplotlib.patches import Patch
     fig = _figure(height=3.5)
     axes = fig.subplots(1, 2, sharey=True)
@@ -287,8 +289,8 @@ def _pareto_plots(result, returns, directory, group_id):
         handles.append(Patch(color="#c77d55", label="GARCH residual"))
     axes[1].legend(handles=handles)
     paths["pareto_scales"] = f"figures/{group_id}-pareto-scales.png"
-    images["pareto_scales"] = _save(fig, directory/paths["pareto_scales"])
-    return paths, images
+    _save(fig, directory/paths["pareto_scales"])
+    return paths
 
 
 def _first_passage_plot(result, config, directory, group_id):
@@ -320,11 +322,12 @@ def _first_passage_plot(result, config, directory, group_id):
         _style(ax)
     axes[0].set_ylabel("Fraction reaching threshold")
     path = f"figures/{group_id}-first-passage.png"
-    return {"first_passage":path},{"first_passage":_save(fig,directory/path)}
+    _save(fig, directory / path)
+    return {"first_passage": path}
 
 
 def _conditional_plots(result, arrays, config, directory, group_id):
-    paths, embedded = {}, {}
+    paths = {}
     rows = {r["segment"]: r for r in result["segments"]}
     for data in arrays:
         number = data["segment"]
@@ -363,7 +366,7 @@ def _conditional_plots(result, arrays, config, directory, group_id):
             _style(ax)
         key = f"conditional_{number}"
         paths[key] = f"figures/{group_id}-{key}.png"
-        embedded[key] = _save(fig, directory/paths[key])
+        _save(fig, directory/paths[key])
         row["figure_key"] = key
         row["figure"] = paths[key]
         (directory/"conditional").mkdir(exist_ok=True)
@@ -371,11 +374,11 @@ def _conditional_plots(result, arrays, config, directory, group_id):
         pd.DataFrame({"timestamp": data["timestamps"], "log_return": raw,
                       "fitted_mean": data["fitted_mean"], "conditional_volatility": data["conditional_volatility"],
                       "standardized_residual": data["standardized_residual"]}).to_csv(directory/row["residual_file"], index=False)
-    return paths, embedded
+    return paths
 
 
 def _activity_plots(diagnostics, config, directory, group_id):
-    paths, embedded = {}, {}
+    paths = {}
     volume = diagnostics["volume_volatility"]
     if volume["status"] != "not_applicable":
         fig = _figure(height=3.5)
@@ -394,7 +397,7 @@ def _activity_plots(diagnostics, config, directory, group_id):
         ax.set(xlabel="Mean interval volume (declared unit)", ylabel="Mean absolute return")
         _style(ax)
         paths["volume"] = f"figures/{group_id}-volume.png"
-        embedded["volume"] = _save(fig, directory/paths["volume"])
+        _save(fig, directory/paths["volume"])
 
         lagged = diagnostics["volume_lag"]
         fig = _figure(height=3.7)
@@ -418,7 +421,7 @@ def _activity_plots(diagnostics, config, directory, group_id):
             ax.set(xlabel=xlabel, ylabel="Correlation", title=label)
             _style(ax)
         paths["volume_lag"] = f"figures/{group_id}-volume-lag.png"
-        embedded["volume_lag"] = _save(fig, directory/paths["volume_lag"])
+        _save(fig, directory/paths["volume_lag"])
 
     fig = _figure(height=3.6)
     axes = fig.subplots(1, 2)
@@ -459,12 +462,12 @@ def _activity_plots(diagnostics, config, directory, group_id):
     axes[0].set_title("Two time directions")
     axes[1].set_title("Time-scale asymmetry")
     paths["timescale"] = f"figures/{group_id}-timescale.png"
-    embedded["timescale"] = _save(fig, directory/paths["timescale"])
-    return paths, embedded
+    _save(fig, directory/paths["timescale"])
+    return paths
 
 
 def _dependence_plots(diagnostics, config, directory, group_id):
-    paths, embedded = {}, {}
+    paths = {}
     if config.sampling == "grid":
         seconds = pd.Timedelta(config.frequency).total_seconds()
         divisor, unit = (3600, "hours") if seconds >= 3600 else (60, "min") if seconds >= 60 else (1, "seconds")
@@ -495,7 +498,7 @@ def _dependence_plots(diagnostics, config, directory, group_id):
         _style(ax)
     axes[0].set_ylabel("Return / volatility correlation")
     paths["leverage"] = f"figures/{group_id}-leverage.png"
-    embedded["leverage"] = _save(fig, directory/paths["leverage"])
+    _save(fig, directory/paths["leverage"])
 
     fig = _figure(height=3.6)
     axes = fig.subplots(1, 2, sharey=True)
@@ -518,12 +521,12 @@ def _dependence_plots(diagnostics, config, directory, group_id):
         _style(ax)
     axes[0].set_ylabel("Absolute-return autocorrelation")
     paths["persistence"] = f"figures/{group_id}-persistence.png"
-    embedded["persistence"] = _save(fig, directory/paths["persistence"])
-    return paths, embedded
+    _save(fig, directory/paths["persistence"])
+    return paths
 
 
 def _diagnostic_plots(sampled, diagnostics, rms, config, directory, group_id):
-    paths, embedded = {}, {}
+    paths = {}
     fig = _figure(height=3.5)
     ax = fig.subplots()
     tails = diagnostics["asymmetry"]["tails"]
@@ -538,7 +541,7 @@ def _diagnostic_plots(sampled, diagnostics, rms, config, directory, group_id):
     ax.set(xlabel="Distance from path mean (standard deviations)", ylabel="Fraction of returns")
     _style(ax)
     paths["asymmetry"] = f"figures/{group_id}-asymmetry.png"
-    embedded["asymmetry"] = _save(fig, directory/paths["asymmetry"])
+    _save(fig, directory/paths["asymmetry"])
 
     rows = [r for r in diagnostics["asymmetry"]["scales"] if r["estimate"] is not None]
     if rows:
@@ -554,7 +557,7 @@ def _diagnostic_plots(sampled, diagnostics, rms, config, directory, group_id):
         ax.set_xticks(x, [str(k) for k in x])
         _style(ax)
         paths["skewness_scales"] = f"figures/{group_id}-skewness-scales.png"
-        embedded["skewness_scales"] = _save(fig, directory/paths["skewness_scales"])
+        _save(fig, directory/paths["skewness_scales"])
 
     fig = _figure(height=3.5)
     scales = diagnostics["pareto"]["scales"]
@@ -580,7 +583,7 @@ def _diagnostic_plots(sampled, diagnostics, rms, config, directory, group_id):
         ax.set_xticks(list(scales), [str(k) for k in scales])
     _style(ax)
     paths["aggregation"] = f"figures/{group_id}-aggregation.png"
-    embedded["aggregation"] = _save(fig, directory/paths["aggregation"])
+    _save(fig, directory/paths["aggregation"])
 
     fig = _figure(height=3.5)
     ax = fig.subplots()
@@ -595,18 +598,18 @@ def _diagnostic_plots(sampled, diagnostics, rms, config, directory, group_id):
                 color="#c77d55", alpha=.55, markersize=5, markeredgewidth=.8)
     locator = mdates.AutoDateLocator(minticks=3, maxticks=6)
     ax.xaxis.set_major_locator(locator)
-    ax.xaxis.set_major_formatter(mdates.ConciseDateFormatter(locator))
+    ax.xaxis.set_major_formatter(_date_formatter(locator))
     ax.set(xlabel="Time (UTC)", ylabel=f"Rolling RMS ({config.rms_window} returns)")
     _style(ax)
     paths["intermittency"] = f"figures/{group_id}-intermittency.png"
-    embedded["intermittency"] = _save(fig, directory/paths["intermittency"])
-    return paths, embedded
+    _save(fig, directory/paths["intermittency"])
+    return paths
 
 
 def _absolute_decay_plot(primary, directory, group_id):
     rows = primary["rows"]
     if not any(row["acf"] is not None for row in rows):
-        return {}, {}
+        return {}
     fig = _figure(height=4.2)
     ax = fig.subplots()
     k = np.array([row["lag"] for row in rows])
@@ -643,11 +646,12 @@ def _absolute_decay_plot(primary, directory, group_id):
     ax.legend(fontsize=9)
     _style(ax)
     path = f"figures/{group_id}-absolute-decay.png"
-    return {"absolute_decay":path}, {"absolute_decay":_save(fig,directory/path)}
+    _save(fig, directory / path)
+    return {"absolute_decay": path}
 
 
 def _evidence_plots(diagnostics, config, directory, group_id):
-    paths,images={},{}
+    paths = {}
     fig=_figure(height=3.2);ax=fig.subplots()
     test = diagnostics["intermittency"]["inference"]
     rows = [r for r in test["rows"] if r["fano"] is not None]
@@ -665,7 +669,7 @@ def _evidence_plots(diagnostics, config, directory, group_id):
         ax.text(.5,.6,"Insufficient complete windows or events",transform=ax.transAxes,ha="center")
     ax.set_xticks(config.intermittency_windows)
     ax.set(xlabel="Window size (base intervals)",ylabel="Fano factor")
-    _style(ax);paths["fano"]=f"figures/{group_id}-fano.png";images["fano"]=_save(fig,directory/paths["fano"])
+    _style(ax);paths["fano"]=f"figures/{group_id}-fano.png";_save(fig,directory/paths["fano"])
     wait = test["waiting"]
     if wait["n"]>=2:
         fig=_figure(height=3.2)
@@ -683,14 +687,14 @@ def _evidence_plots(diagnostics, config, directory, group_id):
                             step="pre",color="#dce7ef",label="95% permutation reference")
             ax.step(x,[v["median"] for v in ref],where="pre",ls="--",color="#637b68",label="Permutation median")
         unit = {"available-price-observation": "available quote intervals"}.get(wait["unit"], wait["unit"])
+        if not unit or not unit.isascii():
+            unit = "observations"
         ax.set(xscale="log",xlabel=f"Waiting time ({unit})",ylabel="P(wait ≥ t)",ylim=(-.025,1.05))
         ax.legend(frameon=False,fontsize=9);_style(ax)
-        paths["waiting"]=f"figures/{group_id}-waiting.png";images["waiting"]=_save(fig,directory/paths["waiting"])
+        paths["waiting"]=f"figures/{group_id}-waiting.png";_save(fig,directory/paths["waiting"])
     fig=_figure(height=3.5);axes=fig.subplots(1,2)
     vp = diagnostics["volatility_persistence"]
-    primary_paths, primary_images = _absolute_decay_plot(vp["loglog_decay"], directory, group_id)
-    paths.update(primary_paths)
-    images.update(primary_images)
+    paths.update(_absolute_decay_plot(vp["loglog_decay"], directory, group_id))
     from .decay import persistence_evidence
     vp["supplementary_persistence"] = persistence_evidence(vp["long_memory_test"])
     comparison=diagnostics['volatility_persistence']['decay_comparison']
@@ -711,8 +715,8 @@ def _evidence_plots(diagnostics, config, directory, group_id):
             ax.text(.5,.5,'Insufficient range / pairs',transform=ax.transAxes,ha='center',fontsize=9)
         ax.axhline(0,color='#ccc',linewidth=.7);ax.set(xlabel='Lag (base return observations)',ylabel='Absolute-return ACF',title=f'Predefined range: {start}–{config.volatility_max_lag}')
         _style(ax)
-    paths['decay']=f'figures/{group_id}-decay.png';images['decay']=_save(fig,directory/paths['decay'])
-    return paths,images
+    paths['decay']=f'figures/{group_id}-decay.png';_save(fig,directory/paths['decay'])
+    return paths
 
 
 def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统计评估报告", source_provenance=None, lang="zh"):
@@ -822,30 +826,15 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
     fano_rows, reference_rows, decay_rows, loglog_rows = [], [], [], []
     for index, (asset, path, sampled, quality, metrics, acfs, diagnostics, rms, residual_arrays) in enumerate(groups):
         group_id = f"g{index:04d}"
-        paths, embedded, density = _plots(sampled, metrics, acfs, diagnostics["dependence_uncertainty"], config, output_dir, group_id)
-        new_paths, new_images = _pareto_plots(diagnostics["pareto"], sampled.log_return.to_numpy(), output_dir, group_id)
-        paths.update(new_paths)
-        embedded.update(new_images)
-        new_paths, new_images = _tail_plot(diagnostics["tail_diagnostics"], output_dir, group_id)
-        paths.update(new_paths)
-        embedded.update(new_images)
-        new_paths, new_images = _diagnostic_plots(sampled, diagnostics, rms, config, output_dir, group_id)
-        paths.update(new_paths)
-        embedded.update(new_images)
-        new_paths,new_images = _first_passage_plot(diagnostics["first_passage"],config,output_dir,group_id)
-        paths.update(new_paths)
-        embedded.update(new_images)
-        new_paths, new_images = _dependence_plots(diagnostics, config, output_dir, group_id)
-        paths.update(new_paths)
-        embedded.update(new_images)
-        new_paths, new_images = _activity_plots(diagnostics, config, output_dir, group_id)
-        paths.update(new_paths)
-        embedded.update(new_images)
-        new_paths, new_images = _conditional_plots(diagnostics["conditional_tails"], residual_arrays, config, output_dir, group_id)
-        paths.update(new_paths)
-        embedded.update(new_images)
-        new_paths,new_images = _evidence_plots(diagnostics,config,output_dir,group_id)
-        paths.update(new_paths);embedded.update(new_images)
+        paths, density = _plots(sampled, metrics, acfs, diagnostics["dependence_uncertainty"], config, output_dir, group_id)
+        paths.update(_pareto_plots(diagnostics["pareto"], sampled.log_return.to_numpy(), output_dir, group_id))
+        paths.update(_tail_plot(diagnostics["tail_diagnostics"], output_dir, group_id))
+        paths.update(_diagnostic_plots(sampled, diagnostics, rms, config, output_dir, group_id))
+        paths.update(_first_passage_plot(diagnostics["first_passage"], config, output_dir, group_id))
+        paths.update(_dependence_plots(diagnostics, config, output_dir, group_id))
+        paths.update(_activity_plots(diagnostics, config, output_dir, group_id))
+        paths.update(_conditional_plots(diagnostics["conditional_tails"], residual_arrays, config, output_dir, group_id))
+        paths.update(_evidence_plots(diagnostics, config, output_dir, group_id))
         item = {"asset_id": asset, "path_id": path, "quality": quality, "distribution": metrics, "acf": acfs, "density": density, "figures": paths, **diagnostics}
         for row in diagnostics['intermittency']['inference']['rows']:
             fano_rows.append({'asset_id':asset,'path_id':path,**row})

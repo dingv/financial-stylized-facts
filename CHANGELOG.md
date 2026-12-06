@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Reporting and internationalization
+
+- Render one set of English figures for both report languages. Report text, tables, and captions remain localized.
+- Include folded supplementary results in PDF printing and keep report tables within the printable width.
+
 ## 0.17.0 · 2026-12-05
 
 ### Statistical methodology

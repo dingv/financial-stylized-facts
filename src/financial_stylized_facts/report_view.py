@@ -36,11 +36,14 @@ def render_report(result, directory, *, lang="zh"):
         quality = group["quality"]
         images = {}
         for key, relative in group["figures"].items():
-            path = (directory / relative).resolve()
+            path = directory / relative
+            # Earlier bilingual archives stored the English image beside the default PNG.
+            english = path.with_suffix(".en.png")
+            if english.exists():
+                path = english
+            path = path.resolve()
             if not path.is_relative_to(directory):
                 raise ValueError(f"Figure outside report directory: {relative}")
-            if lang == "en":
-                path = path.with_suffix(".en.png")
             images[key] = "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
         views.append(dict(group, id=f"g{index:04d}", images=images, warnings=_warnings(group, config),
                           passage_window=lag_label(config, config.first_passage_horizon),

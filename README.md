@@ -88,7 +88,7 @@ result = analyze_csv(prepared / "prices.csv", "aapl-python", config,
                      source_provenance=manifest)
 ```
 
-The CLI and Python API default to Chinese. For English, use `fsf analyze-prepared demo-aapl/AAPL/input --output aapl-en --lang en` or pass `lang="en"` to `analyze_csv`.
+The CLI and Python API default to Chinese. For English, use `fsf analyze-prepared demo-aapl/AAPL/input --output aapl-en --lang en` or pass `lang="en"` to `analyze_csv`. Both editions use the same English figures with localized report text and captions.
 
 ## Supported stylized facts
 

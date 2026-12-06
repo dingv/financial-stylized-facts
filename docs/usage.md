@@ -142,9 +142,9 @@ SF5 在每段均匀无放回抽取固定数量的事件位置；所有窗口和�
 
 ## 报告语言 / Report language
 
-`fsf analyze`、`fsf analyze-prepared` 和 `fsf demo` 支持 `--lang zh`（默认）和 `--lang en`。Python API 使用关键字参数 `analyze_csv(..., lang="en")`。语言仅影响 HTML 和图表文字。统计配置、数据口径、随机种子和数值导出共用。服务器如需生成中文图表，应安装 Noto Sans CJK 或等效中文字体。
+`fsf analyze`、`fsf analyze-prepared` 和 `fsf demo` 支持 `--lang zh`（默认）和 `--lang en`。Python API 使用关键字参数 `analyze_csv(..., lang="en")`。报告正文、表格和图注使用所选语言，图内文字统一使用英文。两种语言共用 `figures/` 中的图片和数值导出。
 
-To render the English edition from an existing 0.17 report directory, read its saved results and English figure assets. This step does not fit models or resample returns:
+To render the English edition from an existing 0.17 report directory, read its saved results and figures. Both languages use the same English PNGs. This step does not fit models or resample returns:
 
 ```python
 import json

@@ -15,7 +15,7 @@
 
 ## 真实市场报告
 
-<p align="center"><a href="examples/reports/images/assessment-overview.svg"><img src="examples/reports/images/assessment-overview.svg" width="860" alt="12 组市场数据的 11 项评估结果"></a></p>
+<p align="center"><a href="examples/reports/images/assessment-overview.en.svg"><img src="examples/reports/images/assessment-overview.en.svg" width="860" alt="12 组市场数据的 11 项评估结果"></a></p>
 
 | 观测口径 | 覆盖时间 | 来源 | 在线报告 |
 | --- | --- | --- | --- |
@@ -30,17 +30,17 @@
 
 **AAPL · 2000–2013 年日频复权价格与对数收益。**
 
-<p align="center"><a href="https://dingv.github.io/financial-stylized-facts/examples/reports/AAPL.zh.html"><img src="examples/reports/images/AAPL-price.svg" width="860" alt="复权价格与对数收益"></a></p>
+<p align="center"><a href="https://dingv.github.io/financial-stylized-facts/examples/reports/AAPL.zh.html"><img src="examples/reports/images/AAPL-price.en.svg" width="860" alt="复权价格与对数收益"></a></p>
 
 **不同尺度下的收益分布。** Q–Q 图将日收益与高斯分位数对照；峰度图展示原始收益与 GARCH 残差随聚合尺度的变化。
 
-<p align="center"><a href="https://dingv.github.io/financial-stylized-facts/examples/reports/AAPL.zh.html#g0000-fact-4"><img src="examples/reports/images/AAPL-gallery.svg" width="860" alt="厚尾与聚合高斯化"></a></p>
+<p align="center"><a href="https://dingv.github.io/financial-stylized-facts/examples/reports/AAPL.zh.html#g0000-fact-4"><img src="examples/reports/images/AAPL-gallery.en.svg" width="860" alt="厚尾与聚合高斯化"></a></p>
 
 **报告实览 · 波动聚集。** 对照报告中的结论、区间估计和下方自相关曲线。
 
 <p align="center"><a href="https://dingv.github.io/financial-stylized-facts/examples/reports/AAPL.zh.html#g0000-fact-6"><img src="examples/reports/images/AAPL-report.png" width="860" alt="AAPL 波动聚集评估原页节选"></a></p>
 
-<p align="center"><a href="https://dingv.github.io/financial-stylized-facts/examples/reports/AAPL.zh.html#g0000-fact-6"><img src="examples/reports/images/AAPL-acf.svg" width="860" alt="收益与波动的自相关及逐点区间"></a></p>
+<p align="center"><a href="https://dingv.github.io/financial-stylized-facts/examples/reports/AAPL.zh.html#g0000-fact-6"><img src="examples/reports/images/AAPL-acf.en.svg" width="860" alt="收益与波动的自相关及逐点区间"></a></p>
 
 ## 核心功能
 
@@ -88,7 +88,7 @@ result = analyze_csv(prepared / "prices.csv", "aapl-python", config,
                      source_provenance=manifest)
 ```
 
-CLI 和 Python API 默认生成中文报告。生成英文版可运行 `fsf analyze-prepared demo-aapl/AAPL/input --output aapl-en --lang en`，或向 `analyze_csv` 传入 `lang="en"`。
+CLI 和 Python API 默认生成中文报告。生成英文版可运行 `fsf analyze-prepared demo-aapl/AAPL/input --output aapl-en --lang en`，或向 `analyze_csv` 传入 `lang="en"`。两版共用同一套英文图，正文和图注随报告语言切换。
 
 ## 支持的金融典型事实
 
