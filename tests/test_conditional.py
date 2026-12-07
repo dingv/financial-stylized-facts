@@ -124,7 +124,7 @@ def test_fit_error_is_reported_and_does_not_crash_other_diagnostics(monkeypatch)
     assert data == []
 
 
-@pytest.mark.parametrize("kwargs", [{"conditional_model":"x"}, {"garch_min_points":99},
+@pytest.mark.parametrize("kwargs", [{"conditional_model":"x"}, {"conditional_mean":"x"}, {"garch_min_points":99},
                                    {"garch_max_points":499}, {"garch_max_segments":0},
                                    {"garch_max_iter":0}, {"garch_burn":-1}, {"garch_burn":499}])
 def test_invalid_configuration(kwargs):

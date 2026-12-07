@@ -28,7 +28,7 @@ Do large absolute returns tend to follow large absolute returns? A positive lowe
 
 ## 7. Conditional Heavy Tails
 
-Do tails remain heavy after GARCH standardization? Gaussian shocks are simulated and the model is refitted. Both excess kurtosis and the three-sigma tail rate must exceed the reference, subject to residual diagnostics. Multiple eligible segments use residual-count weights and common replication indices.
+Do tails remain heavy after GARCH standardization? Constant-mean GARCH(1,1) is the default. Explicit AR(1) and same-sample BIC selection are also available. Each Gaussian simulation repeats the requested fit, including BIC selection in auto mode. Reports separate the observed tail measures, the Gaussian reference and two residual diagnostics. Both tail tests must support the alternative and the residual diagnostics must pass for formal statistical support. If both tail tests support the alternative but the diagnostics fail or are unavailable, the report retains empirical support with an inference limitation. Multiple eligible segments use residual-count weights and common replication indices.
 
 ## 8. Slow Decay of Autocorrelation in Absolute Returns
 

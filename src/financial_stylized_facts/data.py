@@ -75,6 +75,7 @@ class AnalysisConfig:
     sf1_lag_range: tuple[int, int] | str = "auto"
     sf1_weak_threshold: float = .05
     sf1_clear_threshold: float = .10
+    conditional_mean: str = "constant"
 
     @property
     def include_hac_sensitivity(self):
@@ -201,6 +202,8 @@ class AnalysisConfig:
             raise ValueError("bootstrap_block_lengths 必须严格递增")
         if self.conditional_model not in {"auto", "off"}:
             raise ValueError("conditional_model 必须为 auto 或 off")
+        if self.conditional_mean not in {"constant", "ar1", "auto"}:
+            raise ValueError("conditional_mean 必须为 constant、ar1 或 auto")
         if self.garch_min_points < 100 or (self.garch_max_points is not None and self.garch_max_points < self.garch_min_points):
             raise ValueError("GARCH 最少样本不能低于 100，最多样本必须不小于最少样本")
         if not 1 <= self.garch_max_iter <= 10000:

@@ -127,16 +127,20 @@ def test_failed_refits_are_counted_conservatively(monkeypatch):
         assert t['p_upper_bound']-t['p_lower_bound']==pytest.approx(.04)
 
 
-def test_segment_correction_and_residual_misfit_gate():
-    ref=dict(status='computed',joint_tail_p=.02,adequacy_rejected=False)
-    result={'segments':[{'reference_test':ref}]}
+def test_segment_tail_support_is_independent_of_residual_diagnostics():
+    ref=dict(status="computed", tests=[dict(p_value=p) for p in (.02,.01,.5,.5)])
+    result={"segments":[{"reference_test":ref}]}
     finalize_conditional(result,3)
-    assert not ref['tail_supported'] and ref['family_adjusted_tail_p']==.06
+    assert not ref["tail_supported"] and ref["family_adjusted_tail_p"]==.06
+    assert ref["supported_tail_metrics"]==1
     finalize_conditional(result,1)
-    assert ref['tail_supported']
-    ref['adequacy_rejected']=True
+    assert ref["tail_supported"] and ref["formal_support"]
+    ref["tests"][2]["p_value"] = .005
     finalize_conditional(result,1)
-    assert not ref['tail_supported']
+    assert ref["tail_supported"] and not ref["formal_support"] and ref["diagnostic_status"]=="failed"
+    ref["tests"][2]["p_value"] = None
+    finalize_conditional(result,1)
+    assert ref["tail_supported"] and not ref["formal_support"] and ref["diagnostic_status"]=="unavailable"
 
 
 @pytest.mark.parametrize('kwargs',[{'intermittency_windows':(30,10)}, {'intermittency_quantile':1},

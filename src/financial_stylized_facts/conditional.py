@@ -18,26 +18,65 @@ def continuous_segments(sampled):
             yield str(session), group.iloc[start:end].copy()
 
 
-def fit_garch(returns, max_iter=500, burn=50, max_lag=30, min_pairs=20):
-    """Return auditable summaries and aligned post-initialization arrays.
-
-    Explicit centering/scaling gives the optimizer order-one inputs; rescale=False
-    prevents a hidden second transformation. Original units are restored below.
-    """
-    from arch import arch_model
-
+def fit_garch(returns, max_iter=500, burn=50, max_lag=30, min_pairs=20, *,
+              conditional_mean="constant"):
+    """Fit centered/scaled Gaussian QMLE and retain an aligned residual range."""
     r = np.asarray(returns, dtype=float)
-    if r.ndim != 1 or not np.isfinite(r).all() or len(r)-burn < 4:
+    models = ("constant", "ar1") if conditional_mean == "auto" else (conditional_mean,)
+    if any(mean not in {"constant", "ar1"} for mean in models):
+        raise ValueError("Unknown GARCH conditional mean")
+    hold_back = int(conditional_mean != "constant")
+    start = max(burn, hold_back)
+    if r.ndim != 1 or not np.isfinite(r).all() or len(r)-start < 4:
         raise ValueError("GARCH requires a complete finite segment and at least four retained values")
     center, scale = float(r.mean()), float(r.std())
     if not np.isfinite(scale) or scale <= np.finfo(float).eps*max(float(np.max(np.abs(r))), np.finfo(float).tiny):
         return {"status": "zero_variance", "reason": "收益没有足够变化，无法拟合波动模型"}, None
-    y = (r-center)/scale
+    candidates = {}
+    for mean in models:
+        try:
+            candidates[mean] = _fit_mean((r-center)/scale, center, scale, mean, hold_back, max_iter)
+        except (ValueError, RuntimeError, FloatingPointError, np.linalg.LinAlgError) as exc:
+            candidates[mean] = (dict(status="fit_failed", reason=str(exc)), None)
+    eligible = [mean for mean in models if candidates[mean][1] is not None]
+    best = min(eligible, key=lambda mean: candidates[mean][0]["bic"]) if eligible else None
+    reason = ("specified" if len(models) == 1 else "lowest_bic" if len(eligible) == 2
+              else "only_valid_fit" if eligible else "no_valid_fit")
+    selection = {
+        "requested": conditional_mean, "selected": best, "criterion": "BIC" if len(models) == 2 else None,
+        "reason": reason, "hold_back": hold_back,
+        "candidates": {mean: {k: fit.get(k) for k in ("status", "reason", "bic", "n_fit", "optimizer_status")}
+                       for mean, (fit, _) in candidates.items()},
+    }
+    result, fitted = candidates[best or models[0]]
+    result.update(mean_selection=selection, burn=burn, evaluation_offset=start)
+    if fitted is None:
+        return result, None
+    sigma, z, prediction = fitted
+    raw, residual = r[start:], z[start:]
+    result.update(n_evaluated=len(raw),
+                  raw_distribution=distribution(raw), residual_distribution=distribution(residual),
+                  raw_acf=autocorrelation([raw], max_lag, min_pairs),
+                  residual_acf=autocorrelation([residual], max_lag, min_pairs),
+                  raw_squared_acf=autocorrelation([((raw-raw.mean())/raw.std())**2], max_lag, min_pairs)
+                  if raw.std() > 0 else autocorrelation([raw*0], max_lag, min_pairs),
+                  residual_squared_acf=autocorrelation([residual**2], max_lag, min_pairs),
+                  interpretation="in_sample_descriptive_only")
+    arrays = {"raw": raw, "standardized_residual": residual, "conditional_volatility": sigma[start:]*scale,
+              "fitted_mean": prediction[start:]}
+    return result, arrays
+
+
+def _fit_mean(y, center, scale, mean, hold_back, max_iter):
+    from arch import arch_model
+
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        model = arch_model(y, mean="Constant", vol="GARCH", p=1, o=0, q=1, dist="normal", rescale=False)
+        model = arch_model(y, mean="AR" if mean == "ar1" else "Constant",
+                           lags=1 if mean == "ar1" else None, hold_back=hold_back,
+                           vol="GARCH", p=1, o=0, q=1, dist="normal", rescale=False)
         fit = model.fit(disp="off", update_freq=0, show_warning=False, options={"maxiter": max_iter, "ftol": 1e-8})
-    result = {"status": "fit_failed", "reason": None, "n_fit": len(r), "burn": burn,
+    result = {"status": "fit_failed", "reason": None, "n_fit": int(fit.nobs),
               "optimizer_status": int(fit.convergence_flag), "optimizer_message": str(fit.optimization_result.message),
               "optimizer_iterations": int(fit.optimization_result.get("nit", 0)),
               "input_center": center, "input_scale": scale,
@@ -48,7 +87,8 @@ def fit_garch(returns, max_iter=500, burn=50, max_lag=30, min_pairs=20):
     p = fit.params
     sigma = np.asarray(fit.conditional_volatility, dtype=float)
     z = np.asarray(fit.std_resid, dtype=float)
-    if not np.isfinite(p).all() or not np.isfinite(sigma).all() or (sigma <= 0).any() or not np.isfinite(z).all():
+    if (not np.isfinite(p).all() or not np.isfinite(sigma[hold_back:]).all()
+            or (sigma[hold_back:] <= 0).any() or not np.isfinite(z[hold_back:]).all()):
         result["reason"] = "拟合参数或条件波动无效，不输出残差分布结论"
         return result, None
     alpha, beta = float(p["alpha[1]"]), float(p["beta[1]"])
@@ -59,23 +99,29 @@ def fit_garch(returns, max_iter=500, burn=50, max_lag=30, min_pairs=20):
     if alpha < -1e-7 or beta < -1e-7 or alpha+beta > 1+1e-6 or p["omega"] <= 0:
         result["reason"] = "参数不满足 GARCH 方差约束"
         return result, None
-    mu = center+float(p["mu"])*scale
-    raw, residual = r[burn:], z[burn:]
-    result.update(status="computed", n_evaluated=len(raw),
-                  parameters={"mu": mu, "omega": float(p["omega"])*scale**2, "alpha": alpha, "beta": beta,
-                              "persistence": alpha+beta},
-                  raw_distribution=distribution(raw), residual_distribution=distribution(residual),
-                  raw_squared_acf=autocorrelation([((raw-raw.mean())/raw.std())**2], max_lag, min_pairs)
-                  if raw.std() > 0 else autocorrelation([raw*0], max_lag, min_pairs),
-                  residual_squared_acf=autocorrelation([residual**2], max_lag, min_pairs),
-                  interpretation="in_sample_descriptive_only")
-    arrays = {"raw": raw, "standardized_residual": residual, "conditional_volatility": sigma[burn:]*scale,
-              "fitted_mean": np.full(len(raw), mu)}
-    return result, arrays
+    phi = float(p.iloc[1]) if mean == "ar1" else 0.
+    if abs(phi) >= 1:
+        result["reason"] = "AR(1) 参数不满足平稳条件"
+        return result, None
+    mu = (1-phi)*center + float(p.iloc[0])*scale
+    prediction = np.full(len(y), mu)
+    if mean == "ar1":
+        prediction[0] = np.nan
+        prediction[1:] += phi*(y[:-1]*scale+center)
+    # Restore the likelihood Jacobian so the reported BIC uses original return units.
+    bic = float(fit.bic+2*fit.nobs*np.log(scale))
+    if not np.isfinite(bic) or fit.nobs != len(y)-hold_back:
+        result["reason"] = "BIC 或似然样本范围无效"
+        return result, None
+    result.update(status="computed", mean_model=mean, bic=bic,
+                  parameters={"mu": mu, "phi": phi, "omega": float(p["omega"])*scale**2,
+                              "alpha": alpha, "beta": beta, "persistence": alpha+beta})
+    return result, (sigma, z, prediction)
 
 
 def conditional_diagnostics(sampled, config, seed_key=""):
-    result = {"status": "disabled", "reason": "本次关闭条件厚尾模块", "model": "constant_mean_gaussian_qmle_garch_1_1",
+    result = {"status": "disabled", "reason": "本次关闭条件厚尾模块", "model": "gaussian_qmle_garch_1_1",
+              "conditional_mean": config.conditional_mean,
               "arch_version": None, "segments": [], "n_fit": 0, "n_evaluated": 0,
               "total_valid_returns": int(sampled["log_return"].notna().sum()),
               "uncertainty": "not_implemented", "selection": "chronological_complete_segments_with_explicit_limits"}
@@ -104,15 +150,16 @@ def conditional_diagnostics(sampled, config, seed_key=""):
             attempted += 1
             consumed += len(frame)
             try:
-                fit, arrays = fit_garch(frame.log_return.to_numpy(), config.garch_max_iter, config.garch_burn, config.max_lag, config.min_pairs)
+                fit, arrays = fit_garch(frame.log_return.to_numpy(), config.garch_max_iter, config.garch_burn,
+                                        config.max_lag, config.min_pairs, conditional_mean=config.conditional_mean)
                 row.update(fit)
                 if arrays is not None:
                     row["reference_test"] = conditional_reference(frame.log_return.to_numpy(), fit, arrays, config,
                                                                   seed_key+f":{number}", reference_budget)
                     row['interpretation'] = 'in_sample_metrics_with_refitted_gaussian_reference' if row['reference_test']['status']=='computed' else 'in_sample_descriptive_reference_unavailable'
-                    result["n_fit"] += len(frame)
+                    result["n_fit"] += fit["n_fit"]
                     result["n_evaluated"] += len(arrays["raw"])
-                    plots.append({"segment": number, "timestamps": frame.timestamp.iloc[config.garch_burn:].tolist(), **arrays})
+                    plots.append({"segment": number, "timestamps": frame.timestamp.iloc[fit["evaluation_offset"]:].tolist(), **arrays})
             except (ValueError, RuntimeError, FloatingPointError, np.linalg.LinAlgError) as exc:
                 row.update(status="fit_failed", reason=f"拟合失败：{exc}")
         result["segments"].append(row)

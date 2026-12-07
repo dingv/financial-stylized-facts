@@ -73,6 +73,8 @@ def main(argv=None):
                          default=AnalysisConfig.coarse_factor, metavar="auto|N",
                          help="Base observations per coarse block (auto uses sampling metadata)")
     analyze.add_argument("--conditional-model", choices=["auto", "off"], default="auto", help="Fit GARCH to eligible segments when arch is available")
+    analyze.add_argument("--conditional-mean", choices=["constant", "ar1", "auto"], default="constant",
+                         help="GARCH mean model: constant, AR(1), or same-sample BIC selection")
     analyze.add_argument("--garch-min-points", type=int, default=500)
     analyze.add_argument("--garch-max-points", type=int, help="Optional total fitted observations per path; segments are never truncated")
     analyze.add_argument("--garch-max-segments", type=int, help="Optional limit on attempted GARCH segments per path")

@@ -5,7 +5,7 @@
 <p align="center"><img alt="Python 3.10+" src="examples/reports/images/badge-python.svg">
   <a href="LICENSE"><img alt="MIT License" src="examples/reports/images/badge-license.svg"></a>
   <img alt="11 Stylized Facts" src="examples/reports/images/badge-facts.svg">
-  <a href="https://github.com/dingv/financial-stylized-facts/releases/tag/v0.17.0"><img alt="GitHub release" src="examples/reports/images/badge-release.svg"></a></p>
+  <a href="https://github.com/dingv/financial-stylized-facts/releases/tag/v0.18.0"><img alt="GitHub release" src="examples/reports/images/badge-release.svg"></a></p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README_CN.md">简体中文</a> · <a href="#documentation">Documentation</a> · <a href="#demo-reports">Demo reports</a></p>
 
@@ -50,7 +50,7 @@ How closely do simulated returns resemble a real market? Evaluate historical pri
 
 ## Installation
 
-Use Python 3.10 or later. The conditional extra installs `arch` for GARCH analysis.
+Use Python 3.10 or later. The conditional extra installs `arch` for GARCH analysis. SF7 defaults to constant-mean GARCH(1,1). Use `--conditional-mean ar1` for AR(1) or `--conditional-mean auto` for same-sample BIC selection.
 
 ```sh
 git clone https://github.com/dingv/financial-stylized-facts.git

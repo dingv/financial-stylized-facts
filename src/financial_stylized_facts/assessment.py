@@ -13,7 +13,7 @@ from .diagnostics import effective_scales
 from .findings import at_lag, lag_label, number
 from .statistics import absolute_acf_summary
 
-RULE_VERSION = "7"
+RULE_VERSION = "8"
 NORMAL_TAIL_3 = erfc(3 / sqrt(2))
 FACT_NAMES = ["收益线性相关较弱", "厚尾", "涨跌不对称", "聚合高斯化", "间歇性", "波动聚集",
               "条件厚尾", "波动相关缓慢衰减", "杠杆效应", "成交量与波动相关", "时间尺度不对称"]
@@ -135,7 +135,7 @@ def assess(group, config):
     rows = {}
     def add(i, conclusion, label, summary, metrics=(), *, level="descriptive", evidence=None, notes=()):
         old = group["findings"]["by_fact"][str(i)]
-        rows[str(i)] = {"fact_id": i, "name": FACT_NAMES[i-1], "rule_id": f"sf{i}.v{RULE_VERSION}",
+        rows[str(i)] = {"fact_id": i, "name": FACT_NAMES[i-1], "rule_id": f"sf{i}.v7" if i != 7 else "sf7.v8",
                        "conclusion": conclusion, "label": label, "summary": summary,
                        "evidence_level": level, "evidence_label": LEVELS[level],
                        "metrics": list(metrics), "evidence": evidence or {}, "notes": list(notes),
@@ -320,61 +320,62 @@ def assess(group, config):
     rows["6"].update(rule_id="sf6.mean-acf.v1", inference_status=main["status"], inference_reason=main["reason"])
 
     ct = group["conditional_tails"]
-    fitted = [x for x in ct["segments"] if x["status"] == "computed"]
+    fitted = [segment for segment in ct["segments"] if segment["status"] == "computed"]
     if not fitted:
         unavailable(7, ct["reason"] or "没有可用 GARCH 残差。", "disabled" if ct["status"] == "disabled" else "insufficient_data")
-    elif "overall_reference" in ct:
-        ref = ct["overall_reference"]
-        if ref["status"] != "computed":
-            unavailable(7,ref["reason"],"insufficient_data")
-        else:
-            diagnostic = ref["adequacy_p"] <= .05
-            supported = ref["joint_tail_p"] <= .05
-            conclusion,label = (("mixed","模型诊断需要检查") if diagnostic else
-                                ("supported","整体条件厚尾有统计支持") if supported else
-                                ("not_detected","整体条件厚尾证据不足"))
-            n = ref["included_segments"]
-            text = (f"{n}/{len(ct['segments'])} 段参与整体检验，覆盖 {ct['n_evaluated']}/{ct['total_valid_returns']} 条收益。"
-                    f"按段内残差数加权，双指标联合 p={ref['joint_tail_p']:.4g}，"
-                    f"整体残差相关诊断 p={ref['adequacy_p']:.4g}。")
-            add(7,conclusion,label,text,[
-                metric("加权段内超额峰度",ref["tests"][0]["estimate"]),
-                metric("加权段内 3σ 尾概率",ref["tests"][1]["estimate"]),
-                metric("整体尾部 p",ref["joint_tail_p"])],level="test",evidence=ref)
-        rows["7"].update(rule_id="sf7.weighted-segments.v1", inference_status=ref["status"], inference_reason=ref["reason"])
     else:
-        signs = []
+        segments = []
         for segment in fitted:
-            rd = segment["residual_distribution"]
-            rk = rd.get("excess_kurtosis")
-            rp = rd.get("tail_counts", {}).get("3", {}).get("probability")
-            signs.append(None if rk is None or rp is None else rk > 0 and rp > NORMAL_TAIL_3)
-        known = [s for s in signs if s is not None]
-        missing = len(signs) - len(known)
-        conclusion = "insufficient_data" if not known else "mixed" if missing else "indicative" if all(signs) else "mixed" if any(signs) else "not_detected"
-        label = "残差尾部不可评估" if not known else "部分段无法评估" if missing else "残差仍有厚尾迹象" if all(signs) else "各段结果不同" if any(signs) else "残差未见共同厚尾迹象"
-        text = f"{sum(known)}/{len(fitted)} 个可用拟合段的残差同时呈正超额峰度和偏高的 3σ 尾概率。"
-        if missing:
-            text += f" 其中 {missing} 段的尾部统计不可计算。"
-        references=[x.get('reference_test',{}) for x in fitted]
-        computed=[r for r in references if r.get('status')=='computed']
-        supported=sum(r.get('tail_supported',False) for r in references)
-        failed_adequacy=sum(r.get('adequacy_rejected',False) for r in computed)
-        if computed:
-            complete=len(computed)==len(ct['segments'])
-            conclusion='supported' if complete and supported==len(computed) else 'mixed' if supported or failed_adequacy else 'not_detected' if complete else 'inconclusive'
-            label='条件厚尾有检验支持' if conclusion=='supported' else '部分段支持 / 模型需检查' if conclusion=='mixed' else '未拒绝高斯 GARCH 尾部参照' if conclusion=='not_detected' else '检验覆盖不完整'
-            text=f"{supported}/{len(ct['segments'])} 个连续段在重新拟合的高斯 GARCH 参照下，同时检出偏高峰度和 3σ 尾概率。"
-            if failed_adequacy:
-                text+=f" {failed_adequacy} 段残差仍有相关，不能归因于创新项厚尾。"
-        unavailable_reasons=list(dict.fromkeys(r.get('reason') for r in references if r.get('reason')))
-        if not computed and unavailable_reasons:
-            text+=' 检验未完成：'+'；'.join(unavailable_reasons)+'。'
+            raw, residual = segment.get("raw_distribution", {}), segment["residual_distribution"]
+            rk = residual.get("excess_kurtosis")
+            rp = residual.get("tail_counts", {}).get("3", {}).get("probability")
+            pattern = None if rk is None or rp is None else rk > 0 and rp > NORMAL_TAIL_3
+            segments.append({"segment": segment["segment"], "tail_pattern": pattern,
+                             "empirical": {"raw_excess_kurtosis": raw.get("excess_kurtosis"),
+                                           "residual_excess_kurtosis": rk,
+                                           "raw_tail_probability_3sigma": raw.get("tail_counts", {}).get("3", {}).get("probability"),
+                                           "residual_tail_probability_3sigma": rp},
+                             "reference_test": segment.get("reference_test", {})})
+        refs = [segment["reference_test"] for segment in segments]
+        paired = sum(ref.get("tail_supported") is True for ref in refs)
+        adequate = sum(ref.get("diagnostic_status") == "passed" for ref in refs)
+        formal = sum(ref.get("formal_support") is True for ref in refs)
+        tested = sum(ref.get("status") == "computed" for ref in refs)
+        primary = ct.get("overall_reference", refs[0])
+        available = primary.get("status") == "computed"
+        hits = primary.get("supported_tail_metrics") if available else None
+        diagnosis = primary.get("diagnostic_status", "unavailable")
+        level = "test"
+        if not available:
+            conclusion, label, level = "insufficient_data", "条件厚尾参照不可用", "unavailable"
+        elif hits == 2 and diagnosis == "passed":
+            conclusion, label = "supported", "条件厚尾有统计支持"
+        elif hits == 2:
+            conclusion, label, level = "empirical_support", "条件厚尾有经验支持", "descriptive"
+        elif hits == 1:
+            conclusion, label = "indicative", "有条件厚尾迹象"
+        else:
+            conclusion, label = "not_detected", "条件厚尾证据不足"
+        text = (f"完成模拟参照 {tested}/{len(ct['segments'])} 段。双尾部指标获得参照支持 {paired} 段。"
+                f"通过模型诊断 {adequate} 段。满足正式支持条件 {formal} 段。")
+        if "overall_reference" in ct:
+            text += (f"以段内残差数加权，覆盖 {ct['n_evaluated']}/{ct['total_valid_returns']} 条收益。")
+        if hits == 2 and diagnosis == "failed":
+            text += ("波动率调整后的收益仍然表现出明显厚尾，但当前模型尚未充分解释收益的时间依赖，"
+                     "因此不能严格将剩余厚尾归因于创新项，模型参照 p 值的正式统计推断受到限制。")
+        elif hits == 2 and diagnosis == "unavailable":
+            text += "模型诊断不可用，模型参照仅支持经验判断。"
+        if not available:
+            text += f" {primary.get('reason') or '没有可用的模拟参照。'}"
         add(7, conclusion, label, text,
-            [metric('评估收益数',ct['n_evaluated']),metric('完成模拟检验段数',len(computed)),
-             metric('最小校正尾部 p',min((r['family_adjusted_tail_p'] for r in computed),default=None))],
-            level='test' if computed else 'descriptive' if known else 'unavailable',
-            evidence={'segments':[{'segment':x['segment'],'tail_pattern':flag,'reference_test':ref} for x,flag,ref in zip(fitted,signs,references)]})
+            [metric("评估收益数", ct["n_evaluated"]),
+             metric("校正尾部 p", primary.get("family_adjusted_tail_p")),
+             metric("整体模型诊断 p", primary.get("adequacy_p"))],
+            level=level, evidence={"segments": segments, "primary_reference": primary,
+                                   "counts": {"reference_tested": tested, "both_tails_supported": paired,
+                                              "diagnostics_passed": adequate, "formal_support": formal}})
+        rows["7"].update(inference_status=primary.get("status", "unavailable"),
+                         inference_reason=primary.get("reason"))
 
     vp = group["volatility_persistence"]
     primary = vp["loglog_decay"]

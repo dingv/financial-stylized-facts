@@ -196,3 +196,30 @@ def test_aggregation_uses_all_raw_kurtoses_and_ignores_rmse():
     assert fact["conclusion"] == "indicative"
     assert not fact["evidence"]["monotonic"]
     assert fact["evidence"]["absolute_kurtosis_log_scale_slope"] < 0
+
+
+def test_conditional_tail_conclusions_keep_diagnostic_failures_separate():
+    g, c = example()
+    ref = dict(status="computed", supported_tail_metrics=2, tail_supported=True, diagnostic_status="failed",
+               formal_support=False, family_adjusted_tail_p=.01, adequacy_p=.01)
+    g["conditional_tails"].update(status="computed", n_evaluated=600, total_valid_returns=650, segments=[
+        dict(status="computed", segment=1, residual_distribution=dict(excess_kurtosis=4, tail_counts={"3":{"probability":.01}}),
+             reference_test=ref)])
+    def result():
+        return assess(g,c)["by_fact"]["7"]
+    a = result()
+    assert a["conclusion"] == "empirical_support"
+    assert a["evidence"]["counts"] == dict(reference_tested=1, both_tails_supported=1, diagnostics_passed=0, formal_support=0)
+    ref.update(diagnostic_status="unavailable")
+    assert result()["conclusion"] == "empirical_support"
+    ref.update(diagnostic_status="passed", formal_support=True)
+    assert result()["conclusion"] == "supported"
+    ref.update(supported_tail_metrics=1, tail_supported=False, formal_support=False)
+    assert result()["conclusion"] == "indicative"
+    ref.update(supported_tail_metrics=0)
+    assert result()["conclusion"] == "not_detected"
+    ref.update(supported_tail_metrics=2, tail_supported=True, formal_support=True)
+    g["conditional_tails"]["overall_reference"] = dict(status="unavailable", reason="合格段未全部完成模拟参照")
+    assert result()["conclusion"] == "insufficient_data"
+    g["conditional_tails"]["overall_reference"] = dict(status="computed", supported_tail_metrics=1, diagnostic_status="passed")
+    assert result()["conclusion"] == "indicative"

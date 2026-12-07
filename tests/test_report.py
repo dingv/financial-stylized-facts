@@ -241,6 +241,15 @@ def test_conditional_report_exports_aligned_residuals(tmp_path):
     assert result["groups"][0]["asymmetry"]["uncertainty"]["metrics"] == ["skewness", "quantile_skewness"]
     text = (out/"index.html").read_text()
     assert "连续段 1" in text
+    from financial_stylized_facts.report_language import english_html
+    def sf7_card(html):
+        return html.split('id="g0000-fact-7">', 1)[1].split("</section>", 1)[0]
+    zh, en = sf7_card(text), sf7_card(english_html(text))
+    assert all(term in zh for term in ("条件均值模型 constant", "模型充分性诊断", "完成模拟参照"))
+    assert all(term in en for term in ("Conditional mean model constant", "Model adequacy diagnostics",
+                                       "Simulation references completed"))
+    assert not re.search(r"[㐀-鿿]", en)
+    assert re.findall(r'<img src="([^"]+)"', zh) == re.findall(r'<img src="([^"]+)"', en)
     assert text.count("data:image/png;base64,") == 18
     card5=text.split('id="g0000-fact-5">',1)[1].split("</section>",1)[0]
     main, supplement = card5.split("<details>", 1)

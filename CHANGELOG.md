@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.18.0 · 2026-12-07
+
+### Conditional heavy tails (SF7)
+
+- Keep constant-mean Gaussian GARCH(1,1) as the default. Add explicit AR(1) and same-sample BIC selection via `conditional_mean` or `--conditional-mean`.
+- Repeat the requested mean-model workflow inside each Gaussian reference refit. Retain the default 199 replications and the existing tail and residual-diagnostic thresholds.
+- Assessment rules v8 report empirical tail measures, Gaussian-reference support and model adequacy separately. For historical replication, pin the original evaluator revision and reuse the saved input and configuration.
+- Reuse the selected mean-model setting for the supplementary GARCH curves in SF4. The raw-return aggregation decision is unchanged.
 
 ### Reporting and internationalization
 

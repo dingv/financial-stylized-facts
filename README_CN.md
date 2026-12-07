@@ -5,7 +5,7 @@
 <p align="center"><img alt="Python 3.10+" src="examples/reports/images/badge-python.svg">
   <a href="LICENSE"><img alt="MIT License" src="examples/reports/images/badge-license.svg"></a>
   <img alt="11 Stylized Facts" src="examples/reports/images/badge-facts.svg">
-  <a href="https://github.com/dingv/financial-stylized-facts/releases/tag/v0.17.0"><img alt="GitHub release" src="examples/reports/images/badge-release.svg"></a></p>
+  <a href="https://github.com/dingv/financial-stylized-facts/releases/tag/v0.18.0"><img alt="GitHub release" src="examples/reports/images/badge-release.svg"></a></p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README_CN.md">简体中文</a> · <a href="#文档">文档</a> · <a href="#真实市场报告">真实市场报告</a></p>
 
@@ -50,7 +50,7 @@
 
 ## 安装
 
-需要 Python 3.10 或更新版本。`conditional` 扩展安装 GARCH 分析所需的 `arch`。
+需要 Python 3.10 或更新版本。`conditional` 扩展安装 GARCH 分析所需的 `arch`。 SF7 默认使用常数均值 GARCH(1,1)。可用 `--conditional-mean ar1` 显式选择 AR(1)，或用 `--conditional-mean auto` 按同一样本上的 BIC 选择。
 
 ```sh
 git clone https://github.com/dingv/financial-stylized-facts.git

@@ -842,10 +842,12 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
             ref=segment.get('reference_test',{})
             for test in ref.get('tests',[]) or [{}]:
                 reference_rows.append({'asset_id':asset,'path_id':path,'segment':segment['segment'],
-                    'status':ref.get('status',segment['status']),'reason':ref.get('reason',segment.get('reason')),
+                    'status':ref.get('status',segment['status']),'reference_status':ref.get('status'),
+                    'reason':ref.get('reason',segment.get('reason')),
                     'replications':ref.get('reps'),'completed_refits':ref.get('completed_reps'),'failed_refits':ref.get('failed_reps'),
                     'joint_tail_p':ref.get('joint_tail_p'),'family_adjusted_tail_p':ref.get('family_adjusted_tail_p'),
-                    'adequacy_p':ref.get('adequacy_p'),'tail_supported':ref.get('tail_supported'),**test})
+                    'adequacy_p':ref.get('adequacy_p'),'tail_supported':ref.get('tail_supported'),
+                    'model_diagnostic_status':ref.get('diagnostic_status'),'formal_support':ref.get('formal_support'),**test})
         for row in diagnostics["volatility_persistence"]["loglog_decay"]["rows"]:
             loglog_rows.append({"asset_id":asset,"path_id":path,**row})
         for row in diagnostics['volatility_persistence']['decay_comparison']['rows']:
@@ -962,8 +964,15 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
             conditional_rows.append({"asset_id": asset, "path_id": path, "segment": row["segment"], "session_id": row["session_id"],
                                      "start": row["start"], "end": row["end"], "n": row["n"], "status": row["status"], "reason": row.get("reason"),
                                      "n_evaluated": row.get("n_evaluated"), "optimizer_status": row.get("optimizer_status"),
+                                     "mean_model": row.get("mean_model"), "n_fit": row.get("n_fit"), "bic": row.get("bic"),
+                                     "requested_mean": row.get("mean_selection", {}).get("requested"),
+                                     "selection_reason": row.get("mean_selection", {}).get("reason"),
+                                     "candidate_bics": json.dumps({mean: fit.get("bic") for mean, fit in
+                                                                    row.get("mean_selection", {}).get("candidates", {}).items()}),
                                      "raw_excess_kurtosis": row.get("raw_distribution", {}).get("excess_kurtosis"),
                                      "residual_excess_kurtosis": row.get("residual_distribution", {}).get("excess_kurtosis"),
+                                     "raw_tail_probability_3sigma": row.get("raw_distribution", {}).get("tail_counts", {}).get("3", {}).get("probability"),
+                                     "residual_tail_probability_3sigma": row.get("residual_distribution", {}).get("tail_counts", {}).get("3", {}).get("probability"),
                                      "flags": ";".join(row.get("flags", [])), **row.get("parameters", {})})
         for factor,scale in diagnostics["pareto"]["scales"].items():
             for sample, estimate in [("full_raw",scale), *scale["paired"].items()]:
@@ -1065,7 +1074,7 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
     pd.DataFrame(volume_lag_interval_rows, columns=["asset_id", "path_id", "proxy", "unit", "lag", "lag_seconds", "observation_unit", "bandwidth", "estimate", "pair_count", "standard_error", "lower", "upper", "familywise_lower", "familywise_upper", "status", "reason","ci_method","confidence_level","block_length","seed","bootstrap_samples","p_value","adjusted_p","adjustment","reject"]).to_csv(output_dir/"volume_lag_intervals.csv", index=False)
     pd.DataFrame(timescale_mean_rows).to_csv(output_dir/"timescale_means.csv", index=False)
     pd.DataFrame(timescale_rows, columns=["asset_id", "path_id", "coarse_factor", "lag", "separation_seconds", "observation_unit", "fine_leads_coarse", "coarse_leads_fine", "difference", "forward_pairs", "reverse_pairs"]).to_csv(output_dir/"timescale.csv", index=False)
-    pd.DataFrame(conditional_rows, columns=["asset_id", "path_id", "segment", "session_id", "start", "end", "n", "status", "reason", "n_evaluated", "optimizer_status", "raw_excess_kurtosis", "residual_excess_kurtosis", "mu", "omega", "alpha", "beta", "persistence", "flags"]).to_csv(output_dir/"conditional.csv", index=False)
+    pd.DataFrame(conditional_rows, columns=["asset_id", "path_id", "segment", "session_id", "start", "end", "n", "status", "reason", "n_evaluated", "optimizer_status", "mean_model", "n_fit", "bic", "requested_mean", "selection_reason", "candidate_bics", "raw_excess_kurtosis", "residual_excess_kurtosis", "raw_tail_probability_3sigma", "residual_tail_probability_3sigma", "mu", "phi", "omega", "alpha", "beta", "persistence", "flags"]).to_csv(output_dir/"conditional.csv", index=False)
     pd.DataFrame(uncertainty_rows, columns=["asset_id", "path_id", "block_length", "metric", "estimate", "lower", "upper", "bootstrap_se", "confidence_level", "valid_reps", "seed", "status", "reason","ci_method","bootstrap_samples","n"]).to_csv(output_dir/"uncertainty.csv", index=False)
     mean_rows = [{"asset_id": g["asset_id"], "path_id": g["path_id"], **row} for g in result["groups"]
                  for row in g["dependence_uncertainty"]["mean_acf"].values()]

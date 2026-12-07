@@ -148,7 +148,8 @@ def fit_scale_segments(runs, config):
         attempts += 1
         consumed += len(run)
         try:
-            fit, arrays = fit_garch(run, config.garch_max_iter, config.garch_burn, 1, config.min_pairs)
+            fit, arrays = fit_garch(run, config.garch_max_iter, config.garch_burn, 1, config.min_pairs,
+                                    conditional_mean=config.conditional_mean)
         except (ValueError, RuntimeError, FloatingPointError, np.linalg.LinAlgError) as exc:
             reason = str(exc)
             continue

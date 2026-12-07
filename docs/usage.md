@@ -135,6 +135,8 @@ fsf analyze prices.csv --output /tmp/mbb-report --frequency 5min --timezone UTC 
 
 ### 多交易日计算与资源配置
 
+SF7 的均值模型由 `--conditional-mean constant|ar1|auto` 设置，默认是 `constant`。`auto` 在相同收益范围比较两种模型的 BIC，并在每次高斯模拟重拟合时重复选择。
+
 默认完成所有合格窗口、连续段和预设重复。各项 `*_max_work`、`garch_max_points`、`garch_max_segments` 和 `long_memory_max_windows` 默认为 `None`，也可以在 Python API 中指定正整数。CLI 使用对应的连字符参数，例如 `--permutation-max-work 20000000`。采样网格保护、GARCH 优化器最大迭代次数、最少样本与有效重复要求仍然适用。每个交易段独立处理；当日分钟收益不足 500 条时，该段不参与 GARCH。SF7 跨段检验保留按计划段数的校正，多段时会更保守。
 
 SF5 在每段均匀无放回抽取固定数量的事件位置；所有窗口和等待间隔共用同一组位置，仅接受与观测资格集合一致的排列。新算法固定种子可复现，与历史稠密洗牌的随机序列可能不同。JSON 记录抽样器、尝试与接受次数、计划工作量和显式预算。CLI 在长任务运行时报告 GARCH 段和 Bootstrap 尺度。
