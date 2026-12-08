@@ -5,7 +5,7 @@
 <p align="center"><img alt="Python 3.10+" src="examples/reports/images/badge-python.svg">
   <a href="LICENSE"><img alt="MIT License" src="examples/reports/images/badge-license.svg"></a>
   <img alt="11 Stylized Facts" src="examples/reports/images/badge-facts.svg">
-  <a href="https://github.com/dingv/financial-stylized-facts/releases/tag/v0.18.0"><img alt="GitHub release" src="examples/reports/images/badge-release.svg"></a></p>
+  <a href="https://github.com/dingv/financial-stylized-facts/releases/tag/v0.19.0"><img alt="GitHub release" src="examples/reports/images/badge-release.svg"></a></p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README_CN.md">简体中文</a> · <a href="#documentation">Documentation</a> · <a href="#demo-reports">Demo reports</a></p>
 
@@ -25,6 +25,8 @@ How closely do simulated returns resemble a real market? Evaluate historical pri
 | Daily energy spot prices | 2010–2025 | U.S. EIA | [BRENT](https://dingv.github.io/financial-stylized-facts/examples/reports/BRENT.html) · [HENRYHUB](https://dingv.github.io/financial-stylized-facts/examples/reports/HENRYHUB.html) |
 | Daily metal accounting prices (UAH/oz) | 2010–2025 | National Bank of Ukraine | [GOLD_UAH](https://dingv.github.io/financial-stylized-facts/examples/reports/GOLD_UAH.html) · [SILVER_UAH](https://dingv.github.io/financial-stylized-facts/examples/reports/SILVER_UAH.html) |
 | Hourly futures, December expiry | 2025-10 – 2025-11 | Binance Vision | [BTC_FUT_202512](https://dingv.github.io/financial-stylized-facts/examples/reports/BTC_FUT_202512.html) · [ETH_FUT_202512](https://dingv.github.io/financial-stylized-facts/examples/reports/ETH_FUT_202512.html) |
+
+All twelve market examples use assessment rules v9 and offer a PDF in each report language. [Bilingual example gallery](https://dingv.github.io/financial-stylized-facts/examples/reports/)
 
 ## Report gallery
 
@@ -100,11 +102,13 @@ The CLI and Python API default to Chinese. For English, use `fsf analyze-prepare
 | 4 | Aggregational Gaussianity | Do returns become closer to Gaussian as the horizon grows? |
 | 5 | Intermittency | Do extreme returns cluster within particular counting windows? |
 | 6 | Volatility Clustering | Do large absolute returns tend to follow large absolute returns? |
-| 7 | Conditional Heavy Tails | Do tails remain heavy after GARCH standardization? |
+| 7 | Conditional Heavy Tails | Does GARCH adjustment reduce excess kurtosis while both adjusted tail measures remain above Gaussian benchmarks? |
 | 8 | Slow Decay of Autocorrelation in Absolute Returns | Does volatility dependence persist at more distant lags? |
 | 9 | Leverage Effect | How do signed returns relate to future volatility? |
 | 10 | Volume/Volatility Correlation | Is contemporaneous trading volume associated with volatility? |
 | 11 | Asymmetry in Time Scales | Does coarse volatility lead fine volatility more strongly than the reverse? |
+
+Use `fsf export REPORT_DIR --lang both --pdf` to add bilingual PDF downloads to saved results without repeating the analysis. Chrome or Chromium is required for PDF export.
 
 ## Documentation
 

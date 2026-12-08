@@ -19,7 +19,7 @@ def continuous_segments(sampled):
 
 
 def fit_garch(returns, max_iter=500, burn=50, max_lag=30, min_pairs=20, *,
-              conditional_mean="constant"):
+              conditional_mean="constant", diagnostics=True):
     """Fit centered/scaled Gaussian QMLE and retain an aligned residual range."""
     r = np.asarray(returns, dtype=float)
     models = ("constant", "ar1") if conditional_mean == "auto" else (conditional_mean,)
@@ -54,16 +54,17 @@ def fit_garch(returns, max_iter=500, burn=50, max_lag=30, min_pairs=20, *,
         return result, None
     sigma, z, prediction = fitted
     raw, residual = r[start:], z[start:]
-    result.update(n_evaluated=len(raw),
-                  raw_distribution=distribution(raw), residual_distribution=distribution(residual),
-                  raw_acf=autocorrelation([raw], max_lag, min_pairs),
-                  residual_acf=autocorrelation([residual], max_lag, min_pairs),
-                  raw_squared_acf=autocorrelation([((raw-raw.mean())/raw.std())**2], max_lag, min_pairs)
-                  if raw.std() > 0 else autocorrelation([raw*0], max_lag, min_pairs),
-                  residual_squared_acf=autocorrelation([residual**2], max_lag, min_pairs),
-                  interpretation="in_sample_descriptive_only")
-    arrays = {"raw": raw, "standardized_residual": residual, "conditional_volatility": sigma[start:]*scale,
-              "fitted_mean": prediction[start:]}
+    result["n_evaluated"] = len(raw)
+    arrays = {"raw": raw, "standardized_residual": residual}
+    if diagnostics:
+        result.update(raw_distribution=distribution(raw), residual_distribution=distribution(residual),
+                      raw_acf=autocorrelation([raw], max_lag, min_pairs),
+                      residual_acf=autocorrelation([residual], max_lag, min_pairs),
+                      raw_squared_acf=autocorrelation([((raw-raw.mean())/raw.std())**2], max_lag, min_pairs)
+                      if raw.std() > 0 else autocorrelation([raw*0], max_lag, min_pairs),
+                      residual_squared_acf=autocorrelation([residual**2], max_lag, min_pairs),
+                      interpretation="in_sample_descriptive_only")
+        arrays.update(conditional_volatility=sigma[start:]*scale, fitted_mean=prediction[start:])
     return result, arrays
 
 
@@ -124,7 +125,7 @@ def conditional_diagnostics(sampled, config, seed_key=""):
               "conditional_mean": config.conditional_mean,
               "arch_version": None, "segments": [], "n_fit": 0, "n_evaluated": 0,
               "total_valid_returns": int(sampled["log_return"].notna().sum()),
-              "uncertainty": "not_implemented", "selection": "chronological_complete_segments_with_explicit_limits"}
+              "uncertainty": {"status": "unavailable", "blocks": []}, "selection": "chronological_complete_segments_with_explicit_limits"}
     plots = []
     if config.conditional_model == "off":
         return result, plots
@@ -134,7 +135,9 @@ def conditional_diagnostics(sampled, config, seed_key=""):
     except ImportError:
         result.update(status="dependency_missing", reason="未安装可选依赖 arch；安装本库的 conditional 扩展后可启用")
         return result, plots
+    from .conditional_bootstrap import conditional_bootstrap
     from .conditional_inference import conditional_reference, finalize_conditional
+    bootstrap_segments = []
     attempted, consumed = 0, 0
     reference_budget = [0]
     planned_family = sum(len(g)>=config.garch_min_points for _,g in continuous_segments(sampled))
@@ -149,16 +152,18 @@ def conditional_diagnostics(sampled, config, seed_key=""):
             logging.getLogger(__name__).info("GARCH segment %d (%d returns), eligible segments %d", number, len(frame), planned_family)
             attempted += 1
             consumed += len(frame)
+            returns = frame.log_return.to_numpy(dtype=float)
             try:
-                fit, arrays = fit_garch(frame.log_return.to_numpy(), config.garch_max_iter, config.garch_burn,
+                fit, arrays = fit_garch(returns, config.garch_max_iter, config.garch_burn,
                                         config.max_lag, config.min_pairs, conditional_mean=config.conditional_mean)
                 row.update(fit)
                 if arrays is not None:
-                    row["reference_test"] = conditional_reference(frame.log_return.to_numpy(), fit, arrays, config,
+                    row["reference_test"] = conditional_reference(returns, fit, arrays, config,
                                                                   seed_key+f":{number}", reference_budget)
-                    row['interpretation'] = 'in_sample_metrics_with_refitted_gaussian_reference' if row['reference_test']['status']=='computed' else 'in_sample_descriptive_reference_unavailable'
+                    row["interpretation"] = "in_sample_volatility_adjusted"
                     result["n_fit"] += fit["n_fit"]
                     result["n_evaluated"] += len(arrays["raw"])
+                    bootstrap_segments.append((returns, arrays))
                     plots.append({"segment": number, "timestamps": frame.timestamp.iloc[fit["evaluation_offset"]:].tolist(), **arrays})
             except (ValueError, RuntimeError, FloatingPointError, np.linalg.LinAlgError) as exc:
                 row.update(status="fit_failed", reason=f"拟合失败：{exc}")
@@ -178,6 +183,7 @@ def conditional_diagnostics(sampled, config, seed_key=""):
     if len(result["segments"]) > 1:
         from .conditional_inference import overall_reference
         result["overall_reference"] = overall_reference(result["segments"], planned_family)
-    result['uncertainty'] = {'method':'gaussian_garch_simulate_refit', 'planned_segment_family':planned_family,
+    result['reference_config'] = {'method':'gaussian_garch_simulate_refit', 'planned_segment_family':planned_family,
                              'estimated_work':reference_budget[0], 'replications':config.conditional_bootstrap_reps}
+    result["uncertainty"] = conditional_bootstrap(bootstrap_segments, planned_family, config, seed_key)
     return result, plots

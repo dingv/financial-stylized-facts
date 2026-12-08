@@ -13,7 +13,7 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 import matplotlib.dates as mdates
 import numpy as np
 import pandas as pd
-from scipy.stats import gaussian_kde
+from scipy.stats import gaussian_kde, norm
 
 from . import __version__
 from .data import AnalysisConfig, read_prices, sample_path
@@ -326,44 +326,33 @@ def _first_passage_plot(result, config, directory, group_id):
     return {"first_passage": path}
 
 
-def _conditional_plots(result, arrays, config, directory, group_id):
+def _conditional_plots(result, arrays, directory, group_id):
     paths = {}
     rows = {r["segment"]: r for r in result["segments"]}
     for data in arrays:
         number = data["segment"]
         row = rows[number]
         raw = data["raw"]
-        standardized = (raw-raw.mean())/raw.std() if raw.std() > 0 else raw*0
         fig = _figure(height=3.6)
-        axes = fig.subplots(1, 2)
-        for values, label, color in [(standardized, "Raw (standardized)", "#9aa3ad"),
-                                      (data["standardized_residual"], "GARCH residual", "#2563a6")]:
-            if len(values) >= 2 and np.std(values) > 0:
+        ax = fig.subplots()
+        for values, label, color in [(raw, "Raw returns", "#687581"),
+                                     (data["standardized_residual"], "GARCH-adjusted returns", "#2563a6")]:
+            spread = values.std()
+            if spread > 0:
+                z = (values-values.mean())/spread
+                grid = np.linspace(z.min()-1, z.max()+1, 512)
                 try:
-                    kde = gaussian_kde(values, bw_method="scott")
-                    grid = np.linspace(values.min()-values.std(), values.max()+values.std(), 384)
-                    axes[0].plot(grid, kde(grid), color=color, label=label, linewidth=1.6)
+                    kde = gaussian_kde(z, bw_method="scott")
+                    ax.plot(grid, kde(grid), color=color, label=label, linewidth=1.6)
                 except (ValueError, np.linalg.LinAlgError):
                     row.setdefault("plot_warnings", []).append(f"KDE unavailable: {label}")
-        axes[0].set(xlabel="Standardized return / residual", ylabel="Density", title="Before and after filtering")
-        if axes[0].lines:
-            axes[0].legend(frameon=False, fontsize=8)
-        if config.sampling == "grid":
-            seconds = pd.Timedelta(config.frequency).total_seconds()
-            divisor, unit = (3600, "hours") if seconds >= 3600 else (60, "min") if seconds >= 60 else (1, "seconds")
-            factor, xlabel = seconds/divisor, f"Lag ({unit})"
-        else:
-            factor, xlabel = 1, "Lag (observations)"
-        for key, label, color in [("raw_squared_acf", "Raw squared", "#9aa3ad"),
-                                  ("residual_squared_acf", "Residual squared", "#2563a6")]:
-            estimate = row[key]
-            values = [np.nan if v is None else v for v in estimate["values"][1:]]
-            axes[1].plot(np.asarray(estimate["lags"])[1:]*factor, values, color=color, label=label, linewidth=1.2)
-        axes[1].axhline(0, color="#9aa3ad", linewidth=.8)
-        axes[1].legend(frameon=False, fontsize=8)
-        axes[1].set(xlabel=xlabel, ylabel="Autocorrelation", title="Remaining volatility dependence")
-        for ax in axes:
-            _style(ax)
+        lo, hi = ax.get_xlim()
+        grid = np.linspace(min(lo, -4), max(hi, 4), 512)
+        ax.plot(grid, norm.pdf(grid), "--", color="#aa663b", label="Gaussian", linewidth=1.3)
+        ax.set(xlabel="Standard deviations from the series mean", ylabel="Density (log scale)",
+               yscale="log", ylim=(1e-5, 1), title="Before and after volatility adjustment")
+        ax.legend(frameon=False, fontsize=9)
+        _style(ax)
         key = f"conditional_{number}"
         paths[key] = f"figures/{group_id}-{key}.png"
         _save(fig, directory/paths[key])
@@ -719,7 +708,7 @@ def _evidence_plots(diagnostics, config, directory, group_id):
     return paths
 
 
-def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统计评估报告", source_provenance=None, lang="zh"):
+def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统计评估报告", source_provenance=None, lang="zh", *, pdf=False):
     """Analyze canonical price CSV, writing a new output directory only.
 
     Returns are non-overlapping. No model simulation or market download occurs.
@@ -799,11 +788,11 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
         "provenance": {"input_sha256": input_hash, "input_name": input_path.name, "input_rows": len(prices),
                        "package_version": __version__, "python": platform.python_version(),
                        "dependencies": {p: version(p) for p in ["numpy", "pandas", "scipy", "matplotlib", "jinja2"]}},
-        "coverage": [{"fact_id": i, "name": name, "status": "descriptive_strength_and_display_intervals" if i==1 else "absolute_return_loglog_decay" if i==8 else "randomization_test" if i==5 else "parametric_bootstrap_test" if i==7 else "descriptive_and_interval_assessment"} for i, name in enumerate(FACT_NAMES, 1)],
+        "coverage": [{"fact_id": i, "name": name, "status": "descriptive_strength_and_display_intervals" if i==1 else "absolute_return_loglog_decay" if i==8 else "randomization_test" if i==5 else "block_bootstrap_intervals_with_garch_refit" if i==7 else "descriptive_and_interval_assessment"} for i, name in enumerate(FACT_NAMES, 1)],
         "groups": [],
     }
     source = Path(__file__).parent
-    code_files = sorted(source.glob("*.py")) + sorted((source / "templates").glob("*.html"))
+    code_files = sorted(source.glob("*.py")) + sorted((source / "templates").glob("*.html")) + sorted((source / "templates").glob("*.json"))
     digest = hashlib.sha256()
     for p in code_files:
         digest.update(str(p.relative_to(source)).encode())
@@ -833,7 +822,7 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
         paths.update(_first_passage_plot(diagnostics["first_passage"], config, output_dir, group_id))
         paths.update(_dependence_plots(diagnostics, config, output_dir, group_id))
         paths.update(_activity_plots(diagnostics, config, output_dir, group_id))
-        paths.update(_conditional_plots(diagnostics["conditional_tails"], residual_arrays, config, output_dir, group_id))
+        paths.update(_conditional_plots(diagnostics["conditional_tails"], residual_arrays, output_dir, group_id))
         paths.update(_evidence_plots(diagnostics, config, output_dir, group_id))
         item = {"asset_id": asset, "path_id": path, "quality": quality, "distribution": metrics, "acf": acfs, "density": density, "figures": paths, **diagnostics}
         for row in diagnostics['intermittency']['inference']['rows']:
@@ -1090,7 +1079,6 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
     pd.DataFrame(leverage_rows, columns=["asset_id", "path_id", "proxy", "lag", "lag_seconds", "observation_unit", "correlation", "pair_count", "status"]).to_csv(output_dir / "leverage.csv", index=False)
     pd.DataFrame(persistence_rows, columns=["asset_id", "path_id", "period", "lag", "lag_seconds", "observation_unit", "acf", "pair_count"]).to_csv(output_dir / "volatility_acf.csv", index=False)
     pd.DataFrame(acf_rows, columns=["asset_id", "path_id", "series", "lag", "lag_seconds", "observation_unit", "acf", "pair_count"]).to_csv(output_dir / "acf.csv", index=False)
-    from .report_view import render_report
-    html = render_report(result, output_dir, lang=lang)
-    (output_dir / "index.html").write_text(html, encoding="utf-8")
+    from .report_view import write_report
+    write_report(result, output_dir, lang=lang, pdf=pdf)
     return result

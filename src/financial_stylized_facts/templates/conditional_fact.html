@@ -1,0 +1,92 @@
+{% macro probability(value) -%}
+{% if value is number %}{{ "%.3f%%"|format(100*value) }}{% else %}不可计算{% endif %}
+{%- endmacro %}
+{% macro status(value, direction=false) -%}
+{% if value is none %}不可用{% elif value %}{{ "满足" if direction else "支持" }}{% else %}{{ "未满足" if direction else "未获支持" }}{% endif %}
+{%- endmacro %}
+{% macro model(name) -%}
+{{ {"constant":"Constant-GARCH", "ar1":"AR(1)-GARCH"}.get(name, name) }}
+{%- endmacro %}
+{% macro interval(row, percent=false) -%}
+{% if row and row.status == "computed" %}[{% if percent %}{{ probability(row.lower) }}, {{ probability(row.upper) }}{% else %}{{ row.lower|number }}, {{ row.upper|number }}{% endif %}]
+{% else %}不可用{% endif %}
+{%- endmacro %}
+{% macro core_interval(check, percent=false) -%}
+{% if check.range is not none %}{{ interval({"status":"computed","lower":check.range[0],"upper":check.range[1]}, percent) }}
+{% else %}不可用{% endif %}
+{%- endmacro %}
+
+{% macro reference(ref, overall) -%}
+<h3>{{ "高斯 GARCH 模拟参照 · 整体" if overall else "高斯 GARCH 模拟参照与残差诊断" }}</h3>
+{% if ref.status == "computed" %}
+<p class="caption">完成重拟合 {{ ref.completed_reps }} / {{ ref.reps }} 次。残差与平方残差的 Q 使用 lag 1–{{ ref.diagnostic_lags }}，两项 p 值作 Bonferroni 校正。</p>
+<div class="table-wrap"><table><thead><tr><th>指标</th><th>观测值</th><th>高斯参照范围</th><th>单项 p</th><th>校正 p</th></tr></thead><tbody>
+{% set names = {"excess_kurtosis":"超额峰度","tail_probability_3sigma":"3σ 尾概率",
+                "residual_q10":"标准化残差 Q","squared_residual_q10":"平方标准化残差 Q"} %}
+{% for t in ref.tests %}{% set percent = t.metric == "tail_probability_3sigma" %}
+<tr><td>{{ names[t.metric] }}</td><td>{{ probability(t.estimate) if percent else t.estimate|number }}</td>
+<td>{% if t.null_lower is not none %}{{ interval({"status":"computed","lower":t.null_lower,"upper":t.null_upper}, percent) }}{% else %}不可用{% endif %}</td>
+<td>{{ t.p_value|number }}</td><td>{{ t.adjusted_p|default(none)|number }}</td></tr>
+{% endfor %}</tbody></table></div>
+{% else %}<p class="caption">{{ ref.reason }}</p>{% endif %}
+{%- endmacro %}
+
+{% set ct = g.conditional_tails %}
+{% set fitted = ct.segments|selectattr("status", "equalto", "computed")|list %}
+{% set ci = ct.uncertainty %}
+{% set checks = a.evidence.criteria %}
+{% if a.notes %}<p class="caption sf7-diagnostic">模型诊断：标准化残差仍存在一定的时间依赖。</p>{% endif %}
+{% if fitted %}
+{% set models = fitted|map(attribute="mean_model")|unique|list %}
+<p class="caption">均值模型 · {% for mean in models %}{{ model(mean) }}{% if not loop.last %} / {% endif %}{% endfor %}{% if ct.conditional_mean == "auto" %} (Auto){% endif %}</p>
+{% endif %}
+{% if checks is defined and a.evidence.estimates %}
+{% set values = a.evidence.estimates %}
+<div class="table-wrap"><table class="sf7-criteria"><thead><tr><th>主判据</th><th>实际结果</th><th>判定</th></tr></thead><tbody>
+<tr><td>调整后超额峰度显著为正</td><td>{{ values.excess_kurtosis|number }}<br><span class="key">{{ core_interval(checks.kurtosis) }}</span></td><td>{{ status(checks.kurtosis.passed) }}</td></tr>
+<tr><td>调整后 3σ 尾概率高于 0.270%</td><td>{{ probability(values.tail_probability_3sigma) }}<br><span class="key">{{ core_interval(checks.tail, true) }}</span></td><td>{{ status(checks.tail.passed) }}</td></tr>
+<tr><td>同样本超额峰度下降</td><td>{{ values.raw_excess_kurtosis|number }} → {{ values.excess_kurtosis|number }}<br><span class="key">下降量 {{ values.kurtosis_reduction|number }}</span></td><td>{{ status(checks.reduction.passed, true) }}</td></tr>
+</tbody></table></div>
+<p class="caption">前两项展示 {{ "%g"|format(100*config.confidence_level) }}% Bootstrap 区间。使用多个块长时展示各区间的最外端点。第三项比较峰度点估计。</p>
+{% endif %}
+{% for s in fitted %}{% if s.figure_key is defined %}
+{% if fitted|length > 1 %}<h3>连续段 {{ s.segment }}</h3>{% endif %}
+<img src="{{ g.images[s.figure_key] }}" alt="波动率调整前后收益密度与高斯曲线">
+{% endif %}{% endfor %}
+{% if ct.segments %}
+<details class="sf7-supplement"><summary>补充结果 · 条件厚尾</summary>
+{% for note in a.notes %}<p class="caption">{{ note }}</p>{% endfor %}
+<p>进入同样本比较的收益数 {{ ct.n_evaluated }} / {{ ct.total_valid_returns }}。{% if ct.segments|length > 1 %} 合格连续段 {{ ct.eligible_segments }}，拟合成功 {{ ct.fitted_segments }}。{% endif %}</p>
+{% if ci.block_lengths is defined %}
+<h3>区块 Bootstrap 与重拟合</h3>
+<p class="caption">{{ ci.ci_method|upper }} · {{ ci.reps }} 次 / 块长 · 种子 {{ ci.base_seed }}。每次重拟合 GARCH，Auto 重新按 BIC 选择。</p>
+{% if ci.blocks %}
+<div class="table-wrap"><table><thead><tr><th>块长</th><th>峰度区间</th><th>3σ 尾概率区间</th><th>峰度下降区间</th><th>有效重复</th></tr></thead>
+<tbody>{% for b in ci.blocks %}<tr><td>{{ b.block_length }}</td>{% if b.intervals %}<td>{{ interval(b.intervals[0]) }}</td><td>{{ interval(b.intervals[1], true) }}</td><td>{{ interval(b.intervals[2]) }}</td><td>{{ b.valid_reps }} / {{ ci.reps }}{% for m, count in b.refit_model_counts.items() %}<br><span class="key">{{ model(m) }} · {{ count }}</span>{% endfor %}</td>{% else %}<td colspan="4">{{ b.reason }}</td>{% endif %}</tr>{% endfor %}</tbody></table></div>
+{% endif %}
+{% endif %}
+{% for s in ct.segments %}
+{% if ct.segments|length > 1 %}<h3>连续段 {{ s.segment }}</h3>{% endif %}
+{% if s.status == "computed" %}
+<p class="caption">{{ s.start }} — {{ s.end }} · {{ s.n_evaluated }} 条收益</p>
+{% if s.parameters is defined %}
+<p>模型参数 · μ {{ s.parameters.mu|number }} · φ {{ s.parameters.phi|number }} · ω {{ s.parameters.omega|number }} · α {{ s.parameters.alpha|number }} · β {{ s.parameters.beta|number }} · α+β {{ s.parameters.persistence|number }}{% if s.flags %} · {{ s.flags|join(', ') }}{% endif %}</p>
+<div class="table-wrap"><table><thead><tr><th>候选模型</th><th>拟合样本数</th><th>BIC</th><th>ΔBIC</th></tr></thead><tbody>
+{% for mean, fit in s.mean_selection.candidates.items() %}
+<tr><td>{{ model(mean) }}{% if mean == s.mean_model %} ✓{% endif %}</td><td>{{ fit.n_fit|number }}</td>{% if fit.bic is number %}<td>{{ "%.4f"|format(fit.bic) }}</td><td>{{ "%.4g"|format(fit.bic-s.bic) }}</td>{% else %}<td colspan="2">{{ fit.reason }}</td>{% endif %}</tr>
+{% endfor %}
+</tbody></table></div>
+{% endif %}
+{% if s.pareto is defined %}
+<p>3σ 尾概率 · {{ probability(s.raw_distribution.tail_counts.get("3", {}).get("probability")) }} → {{ probability(s.residual_distribution.tail_counts.get("3", {}).get("probability")) }}</p>
+<div class="table-wrap"><table><thead><tr><th>尾指数 k</th><th>调整前 → 调整后</th><th>变化方向</th></tr></thead><tbody>
+{% for side, label in [('loss','下跌尾'),('gain','上涨尾')] %}{% set before=s.pareto.raw[side] %}{% set after=s.pareto.standardized_residual[side] %}
+<tr><td>{{ label }}</td><td>{{ before.k|number }} → {{ after.k|number }}</td><td>{% if before.k is number and after.k is number %}{{ "上升" if after.k > before.k else "下降" if after.k < before.k else "持平" }}{% else %}不可用{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endif %}
+{% if s.reference_test is defined %}{{ reference(s.reference_test, false) }}{% endif %}
+{% else %}<p class="caption">{{ s.reason }}</p>{% endif %}
+{% endfor %}
+{% if ct.overall_reference is defined %}{{ reference(ct.overall_reference, true) }}{% endif %}
+</details>
+{% endif %}

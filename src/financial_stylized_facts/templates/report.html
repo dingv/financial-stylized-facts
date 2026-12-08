@@ -14,20 +14,36 @@ main{max-width:1120px;margin:36px auto;padding:0 28px 60px}header{padding:12px 0
 p{margin:8px 0 12px}a{color:var(--blue);text-underline-offset:3px}.muted,small{color:var(--muted)}.toolbar{margin:22px 0;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 select{font:inherit;padding:8px 12px;border:1px solid #b7c6d5;border-radius:7px;background:white;max-width:100%}
 .card{margin:20px 0;padding:25px 28px;background:white;border:1px solid var(--line);border-radius:12px;scroll-margin-top:20px}img{display:block;width:100%;height:auto;margin-top:16px}
-.metrics{display:flex;flex-wrap:wrap;gap:14px;margin:16px 0}.metric{flex:1;min-width:160px;padding:12px 16px;background:#f1f5f9;border-radius:8px}.value{font-size:23px;font-weight:650;overflow-wrap:anywhere}
+.metrics{display:flex;flex-wrap:wrap;gap:14px;margin:16px 0}.metric{flex:1;min-width:160px;padding:12px 16px;background:#f1f5f9;border-radius:8px}.value{font-size:23px;font-weight:650;overflow-wrap:anywhere}.overview-metric{display:block}
 .fact-guidance{margin:0 0 12px}.fact-guidance p{margin:0 0 4px}.fact-guidance p:last-child{margin-bottom:0}.fact-guidance .chart-guide{font-size:14px;color:var(--muted)}
 .finding{font-size:16px;line-height:1.85}.badge{display:inline-block;padding:3px 9px;border-radius:5px;background:#edf2f7;font-size:12px;color:#455970;white-space:nowrap}
 .notice{border-left:3px solid #c79d50;padding:7px 12px;background:#fff9ed;margin:10px 0;font-size:14px}.path[hidden]{display:none}.table-wrap{overflow:auto}
-table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:12px;color:var(--muted);font-weight:600}td:first-child{min-width:150px}td:nth-child(2){min-width:160px}.key{color:var(--muted);font-size:13px}.caption{font-size:13px;color:var(--muted)}footer{margin-top:32px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:12px;color:var(--muted);font-weight:600}.sf7-criteria th{color:var(--ink)}.sf7-criteria td:first-child{width:43%}details>summary{cursor:pointer;color:var(--blue);padding:8px 0}td:first-child{min-width:150px}td:nth-child(2){min-width:160px}.key{color:var(--muted);font-size:13px}.caption{font-size:13px;color:var(--muted)}footer{margin-top:32px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 @media(max-width:650px){main{padding:0 12px;margin:16px auto}.card{padding:18px 14px}h1{font-size:25px}.metric{min-width:130px}table{font-size:13px}}
+.report-actions{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.download-pdf{display:inline-block;padding:5px 12px;border:1px solid var(--line);border-radius:6px;background:white}
+@page{size:A4;margin:14mm}
 @media print{
-  body{background:white}main{max-width:none}.path[hidden]{display:block}.toolbar{display:none}
-  .card,img{break-inside:avoid}details::details-content{content-visibility:visible}
-  .table-wrap{overflow:visible}table{overflow-wrap:anywhere}
+  body{background:white;font-size:11pt;line-height:1.45;print-color-adjust:exact}
+  main{max-width:none;margin:0;padding:0}.path[hidden]{display:block}.path+.path{break-before:page}
+  .toolbar,.report-actions,summary,details:not([open]){display:none}
+  header{padding:0 0 7px}header p{margin:3px 0 0}h1{font-size:19pt;margin:4px 0}
+  h2{font-size:15pt}h3{font-size:12pt}.path>h2{margin:6px 0 2px}
+  .path>p.muted{margin:2px 0}.path>.metrics{margin:7px 0;gap:8px}
+  .path>.metrics .metric{padding:4px 9px}.path>.metrics .value{font-size:15pt}
+  h1,h2,h3{break-after:avoid}.card{padding:10px 12px;margin:12px 0;border-radius:0}
+  img{break-inside:avoid;break-after:avoid;max-height:158mm;object-fit:contain;margin-top:8px}
+  .table-wrap{overflow:visible}table{overflow-wrap:anywhere;font-size:10pt}
+  .overview,.card:has(.sf7-criteria){break-inside:avoid}.overview table{font-size:9pt;line-height:1.25}
+  .overview th,.overview td{padding:3px 6px}.overview th:first-child{width:32%}
+  .overview th:nth-child(2){width:30%}.overview .badge{padding:2px 4px;font-size:8.5pt}
+  .overview .key{font-size:8.5pt}.overview-evidence-break{display:none}.overview-evidence{margin-left:3px}.overview-metric{display:inline-block;margin-right:9px}
+  .overview .caption{font-size:9pt;margin:5px 0 0}.overview{margin:8px 0;padding:7px 10px}
+  td,th{padding:5px 6px}thead{display:table-header-group}tr,.sf7-criteria,.metrics{break-inside:avoid}
   td:first-child,td:nth-child(2){min-width:0}.badge{white-space:normal}
 }
 .badge.conclusion-supported,.badge.conclusion-weak_linear_dependence{background:#e4f2ed;color:#25674f}
-.badge.conclusion-empirical_support,.badge.conclusion-indicative{background:#eaf5df;color:#3d6629}
+.badge.conclusion-indicative{background:#eaf5df;color:#3d6629}
 .badge.conclusion-descriptive,.badge.conclusion-inconclusive,.badge.conclusion-not_detected{background:#e5e7eb;color:#49515c}
 .badge.conclusion-mixed,.badge.conclusion-opposite_direction,.badge.conclusion-correlation_detected,.badge.conclusion-some_linear_dependence{background:#ffead3;color:#844915}
 .badge.conclusion-clear_linear_dependence{background:#fce4e4;color:#962c2c}
@@ -35,15 +51,19 @@ table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;p
 </style></head><body><main>
 <header><div class="eyebrow">FINANCIAL STYLIZED FACTS</div><h1>{{ result.title }}</h1>
 <p class="muted">逐项结论 · 关键统计量 · 图形证据</p>
-{% if result.data_source %}<p class="caption">数据：{{ result.data_source.source_name }} · {{ config.price_type }}</p>{% endif %}{% if result.data_source and result.data_source.report_note %}<p class="caption">{{ result.data_source.report_note }}</p>{% endif %}</header>
+{% if result.data_source %}<p class="caption">数据：{{ result.data_source.source_name }} · {{ config.price_type }}</p>{% endif %}{% if result.data_source and result.data_source.report_note %}<p class="caption">{{ result.data_source.report_note }}</p>{% endif %}
+{% if pdf_link or alternate %}<nav class="report-actions" aria-label="报告下载和语言">
+{% if pdf_link %}<a class="download-pdf" href="{{ pdf_link }}" download>下载 PDF</a>{% endif %}
+{% if alternate %}<a href="{{ alternate }}" hreflang="{{ 'en' if lang == 'zh' else 'zh' }}">{{ "English" if lang == "zh" else "&#20013;&#25991;"|safe }}</a>{% endif %}
+</nav>{% endif %}</header>
 <div class="toolbar"><label for="path-select">资产 / 路径</label><select id="path-select" aria-label="选择资产和路径">
 {% for g in groups %}<option value="{{ g.id }}">{{ g.asset_id }} · {{ g.path_id }}</option>{% endfor %}</select>
 <span class="muted">基础收益：{{ clock_label }} · 非重叠对数收益</span></div>
 {% for g in groups %}<article class="path" id="{{ g.id }}" {% if not loop.first %}hidden{% endif %}>
 <h2>{{ g.asset_id }} · {{ g.path_id }}</h2><p class="muted">{{ g.range_label }}</p>
 <div class="metrics"><div class="metric"><small>有效收益数</small><div class="value">{{ g.distribution.n }}</div></div><div class="metric"><small>收益标准差</small><div class="value">{{ g.distribution.std|number }}</div></div><div class="metric"><small>超额峰度</small><div class="value">{{ g.distribution.excess_kurtosis|number }}</div></div></div>
-<section class="card"><h2>评估总览</h2><div class="table-wrap"><table><thead><tr><th>Stylized fact</th><th>本路径结论</th><th>关键结果</th></tr></thead><tbody>
-{% for n, a in g.assessment.by_fact.items() %}<tr><td><a href="#{{ g.id }}-fact-{{ n }}">{{ n }}. {{ a.name }}</a></td><td>{{ status_badge(a) }}{% if a.classical_alignment_label is defined %}<br><span class="key">{{ a.classical_alignment_label }}</span>{% endif %}{% if a.scope_note %}<br><span class="key">{{ a.scope_note }}</span>{% endif %}<br><span class="key">{{ a.evidence_label }}</span></td><td>{% if a.metrics %}{% for m in a.metrics %}<span class="key">{{ m.label }}</span> {{ m.value|number }}{{ m.unit }}{% if not loop.last %}<br>{% endif %}{% endfor %}{% else %}{{ a.summary }}{% endif %}</td></tr>{% endfor %}
+<section class="card overview"><h2>评估总览</h2><div class="table-wrap"><table><thead><tr><th>Stylized fact</th><th>本路径结论</th><th>关键结果</th></tr></thead><tbody>
+{% for n, a in g.assessment.by_fact.items() %}<tr><td><a href="#{{ g.id }}-fact-{{ n }}">{{ n }}. {{ a.name }}</a></td><td>{{ status_badge(a) }}{% if a.classical_alignment_label is defined %}<br><span class="key">{{ a.classical_alignment_label }}</span>{% endif %}{% if a.scope_note %}<br><span class="key">{{ a.scope_note }}</span>{% endif %}<br class="overview-evidence-break"><span class="key overview-evidence">{{ a.evidence_label }}</span></td><td>{% if a.metrics %}{% for m in a.metrics %}<span class="overview-metric"><span class="key">{{ m.label }}</span> {{ m.value|number }}{{ m.unit }}</span>{% endfor %}{% else %}{{ a.summary }}{% endif %}</td></tr>{% endfor %}
 </tbody></table></div><p class="caption">各项说明介绍经典经验规律和读图方法，本路径结论反映当前数据的实际证据。经验规律会随资产、市场和时间尺度而异。指标含义和判读规则见<a href="https://github.com/dingv/financial-stylized-facts/blob/main/docs/learning-guide.md">通用教学文档</a>。</p></section>
 {% for warning in g.warnings %}<div class="notice">{{ warning }}</div>{% endfor %}
 <section class="card"><h2>价格与收益</h2><img src="{{ g.images.timeline }}" alt="{{ g.asset_id }} {{ g.path_id }} 价格和收益时间序列"><p class="caption">上：价格。下：{{ clock_label }} 对数收益。</p></section>
@@ -54,8 +74,8 @@ table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;p
 <p class="finding">{{ a.summary }}</p>
 {% if a.stability_summary %}<p class="caption">{{ a.stability_summary }}</p>{% endif %}
 {% if a.classical_alignment_label is defined %}<p><strong>{{ a.classical_alignment_label }}</strong></p>{% endif %}
-{% if a.metrics %}<div class="metrics">{% for m in a.metrics %}<div class="metric"><small>{{ m.label }}</small><div class="value">{{ m.value|number }}<small>{{ m.unit }}</small></div>{% if m.lower is defined %}<small>{% if m.lower is not none %}{{ "%g"|format(100*config.confidence_level) }}% {% if m.ci_method is defined %}{{ m.ci_method }} {% endif %}区间 [{{ m.lower|number }}, {{ m.upper|number }}]{% else %}{{ "区间不可用" if n=="10" else "整体区间不可用" }}{% endif %}</small>{% endif %}</div>{% endfor %}</div>{% endif %}
-{% for note in a.notes %}<div class="notice">{{ note }}</div>{% endfor %}
+{% if a.metrics and n != "7" %}<div class="metrics">{% for m in a.metrics %}<div class="metric"><small>{{ m.label }}</small><div class="value">{{ m.value|number }}<small>{{ m.unit }}</small></div>{% if m.lower is defined %}<small>{% if m.lower is not none %}{{ "%g"|format(100*config.confidence_level) }}% {% if m.ci_method is defined %}{{ m.ci_method }} {% endif %}区间 [{{ m.lower|number }}, {{ m.upper|number }}]{% else %}{{ "区间不可用" if n=="10" else "整体区间不可用" }}{% endif %}</small>{% endif %}</div>{% endfor %}</div>{% endif %}
+{% if n != "7" %}{% for note in a.notes %}<div class="notice">{{ note }}</div>{% endfor %}{% endif %}
 {% if n == '1' %}<p class="caption">收益 ACF 曲线和逐点区间见<a href="#{{ g.id }}-fact-6">第 6 项</a>。MAACF 的阈值为本库的描述性效应大小标准。逐点区间用于展示 ACF 的估计不确定性。
 </p><details><summary>补充结果 · 各滞后范围的相关强度</summary>
 <p class="caption">{% for span, row in a.evidence.strength_by_range.items() %}MAACF({{ span }}) {{ row.mean_absolute_acf|number }}{% if not loop.last %} · {% endif %}{% endfor %}。</p>
@@ -84,26 +104,7 @@ table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;p
 <p class="caption">有效置换：{{ info.accepted }}/{{ info.reps }}。</p>
 {% set wait = info.waiting %}{% if g.images.waiting is defined %}<img src="{{ g.images.waiting }}" alt="极端事件等待时间的经验及随机参照 CCDF"><p class="caption">纵轴为等待至少这么久的比例。仅计同一连续段内的 {{ wait.n }} 个完整间隔；首尾截断部分单独记录。{% if wait.reference_status != 'computed' %}随机参照不可用。{% endif %}</p>{% else %}<p class="caption">等待时间：{{ wait.reason }}。</p>{% endif %}</details>
 {% elif n == '6' %}<img src="{{ g.images.acf }}" alt="{{ g.asset_id }} {{ g.path_id }} 收益、绝对收益和平方收益自相关"><p class="caption">依次为原始、绝对和平方收益。橙色虚线为 lag 1–{{ a.evidence.absolute_return.k }} 的平均 ACF；整体区间使用 {{ a.evidence.absolute_return.ci_method|upper }}，阴影为逐点区间。主要结论依据绝对收益。</p>
-{% elif n == '7' %}{% if g.conditional_tails.total_segments is defined %}<p class="caption">共 {{ g.conditional_tails.total_segments }} 个连续段，{{ g.conditional_tails.eligible_segments }} 段达到样本要求，{{ g.conditional_tails.fitted_segments }} 段拟合成功。</p>{% endif %}{% set overall=g.conditional_tails.overall_reference %}{% if overall is defined %}{% if overall.status == "computed" %}<p>段内加权指标的高斯模拟 95% 参照范围：峰度 [{{ overall.tests[0].null_lower|number }}, {{ overall.tests[0].null_upper|number }}]，3σ 尾概率 [{{ overall.tests[1].null_lower|number }}, {{ overall.tests[1].null_upper|number }}]。</p>{% endif %}<details><summary>补充结果 · 各连续段</summary>{% endif %}{% for s in g.conditional_tails.segments %}{% if s.status == 'computed' %}<h3>连续段 {{ s.segment }}</h3><p class="caption">{{ s.start[:10] }} — {{ s.end[:10] }} · 同范围 {{ s.n_evaluated }} 条收益</p>
-{% if s.mean_selection is defined %}
-<p>条件均值模型 {{ s.mean_model }} · 拟合样本数 {{ s.n_fit }} · BIC {{ s.bic|number }}。</p>
-{% if s.mean_model == 'ar1' %}<p>AR 系数 φ = {{ s.parameters.phi|number }}。</p>{% endif %}
-<p class="caption">μ {{ s.parameters.mu }} · ω {{ s.parameters.omega }} · α {{ s.parameters.alpha|number }} · β {{ s.parameters.beta|number }} · {{ '优化已收敛' if s.optimizer_status == 0 else '优化未收敛' }}{% if s.flags %} · {{ s.flags|join(', ') }}{% endif %}。</p>
-{% if s.mean_selection.requested == 'auto' %}<p>{% if s.mean_selection.reason == 'lowest_bic' %}按同范围的最低 BIC 选择。{% else %}仅一个均值模型拟合可用。{% endif %}</p>
-<div class="table-wrap"><table><tr><th>候选模型</th><th>拟合样本数</th><th>BIC</th><th>原因</th></tr>{% for mean, fit in s.mean_selection.candidates.items() %}<tr><td>{{ mean }}</td><td>{{ fit.n_fit|number }}</td><td>{{ fit.bic|number }}</td><td>{{ fit.reason or '' }}</td></tr>{% endfor %}</table></div>{% endif %}
-{% endif %}
-<p>超额峰度：原始 {{ s.raw_distribution.excess_kurtosis|number }} → 标准化残差 {{ s.residual_distribution.excess_kurtosis|number }}。</p>
-{% if s.raw_distribution.tail_counts is defined and s.residual_distribution.tail_counts is defined %}<p>3σ 尾概率：原始 {{ s.raw_distribution.tail_counts['3'].probability|number }} → 标准化残差 {{ s.residual_distribution.tail_counts['3'].probability|number }}。</p>{% endif %}
-{% if s.reference_test is defined %}{% set ref = s.reference_test %}
-<h3>高斯 GARCH 尾部参照</h3>
-{% if ref.status == 'computed' %}<p>高斯 GARCH 参照校正 p = {{ ref.family_adjusted_tail_p|number }}。成功重拟合 {{ ref.completed_reps }}/{{ ref.reps }} 次。</p>
-<div class="table-wrap"><table><tr><th>残差指标</th><th>观测值</th><th>高斯参照 95% 范围</th><th>单项 p</th><th>校正 p</th></tr>{% for t in ref.tests[:2] %}<tr><td>{{ '超额峰度' if t.metric == 'excess_kurtosis' else '超过 3σ 的比例' }}</td><td>{{ t.estimate|number }}</td><td>{{ t.null_lower|number }} — {{ t.null_upper|number }}</td><td>{{ t.p_value|number }}</td><td>{{ t.adjusted_p|default(none)|number }}</td></tr>{% endfor %}</table></div>
-<h3>模型充分性诊断</h3><p>联合相关统计量使用 lag 1–{{ ref.diagnostic_lags|default(10) }}。两项诊断使用 Bonferroni 校正，阈值为 0.05。</p>
-<div class="table-wrap"><table><tr><th>诊断序列</th><th>Q 统计量</th><th>单项 p</th><th>校正 p</th><th>结果</th></tr>{% for t in ref.tests[2:] %}<tr><td>{{ '标准化残差' if t.metric == 'residual_q10' else '平方标准化残差' }}</td><td>{{ t.estimate|number }}</td><td>{{ t.p_value|number }}</td><td>{{ t.adjusted_p|default(none)|number }}</td><td>{{ {'passed':'通过','failed':'未通过','unavailable':'不可用'}.get(t.diagnostic_status, '不可用') }}</td></tr>{% endfor %}</table></div>
-{% else %}<p class="caption">{{ ref.reason }}</p><p>模型诊断不可用。</p>{% endif %}{% endif %}
-<img src="{{ g.images[s.figure_key] }}" alt="{{ g.asset_id }} {{ g.path_id }} 第 {{ s.segment }} 段 GARCH 前后分布与平方收益 ACF">
-<h3>同一评估期的尾指数</h3><div class="table-wrap"><table><tr><th>{{ s.n_evaluated }} 条收益</th><th>下跌尾 k（样本数）</th><th>上涨尾 k（样本数）</th></tr>{% for field,label in [('raw','调整前'),('standardized_residual','GARCH 调整后')] %}<tr><td>{{ label }}</td><td>{{ cell(s.pareto[field].loss) }}</td><td>{{ cell(s.pareto[field].gain) }}</td></tr>{% endfor %}</table></div>{% set before = s.pareto.raw %}{% set after = s.pareto.standardized_residual %}{% if before.loss.k is not none and before.gain.k is not none and after.loss.k is not none and after.gain.k is not none %}<p>{% if after.loss.k > before.loss.k and after.gain.k > before.gain.k %}调整后两侧尾指数均上升，拟合尾部变薄。{% elif after.loss.k < before.loss.k and after.gain.k < before.gain.k %}调整后两侧尾指数均下降，拟合尾部变厚。{% else %}调整后两侧尾指数的变化方向不一致。{% endif %}</p>{% endif %}{% elif s.reason %}<p class="caption">连续段 {{ s.segment }}：{{ s.reason }}</p>{% endif %}{% endfor %}
-{% if overall is defined %}</details>{% endif %}
+{% elif n == '7' %}{% include "conditional_fact.html" %}
 {% elif n == '8' %}{% set vp = g.volatility_persistence %}{% set primary = vp.loglog_decay %}
 {% if g.images.absolute_decay is defined %}<img src="{{ g.images.absolute_decay }}" alt="绝对收益自相关、原尺度幂律拟合与经典衰减参考线"><p class="caption">阴影为可计算的逐点 {{ "%g"|format(100*config.confidence_level) }}% MBB 区间。两条经典参考线共用 lag 5 的拟合幅度。远端整体区间用 {{ primary.far_mean.ci_method|upper }}；β 区间以幂律模型为条件，强长记忆下可能偏窄。{% if primary.far_mean.reason %}远端区间：{{ primary.far_mean.reason }}。{% endif %}{% if primary.beta_interval.reason %}β 区间：{{ primary.beta_interval.reason }}。{% endif %}</p>{% endif %}
 <details><summary>补充结果：衰减模型比较与分段持续性</summary>

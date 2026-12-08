@@ -55,7 +55,7 @@ def test_end_to_end_reports_are_separate_and_safe(tmp_path):
         assert "未来绝对收益平均相关" in card and "未来减过去 D" in card
     numerical = (out / "results.json").read_text()
     assert "NaN" not in numerical and "Infinity" not in numerical
-    assert json.loads(numerical)["coverage"][6]["status"] == "parametric_bootstrap_test"
+    assert json.loads(numerical)["coverage"][6]["status"] == "block_bootstrap_intervals_with_garch_refit"
     assert result["schema_version"] == "0.16"
     assert len(pd.read_csv(out / "summary.csv")) == 2
     assessments = pd.read_csv(out / "assessment.csv", keep_default_na=False)
@@ -240,14 +240,23 @@ def test_conditional_report_exports_aligned_residuals(tmp_path):
     assert result["groups"][0]["distribution"]["uncertainty"]["reference"] == "group.uncertainty"
     assert result["groups"][0]["asymmetry"]["uncertainty"]["metrics"] == ["skewness", "quantile_skewness"]
     text = (out/"index.html").read_text()
-    assert "连续段 1" in text
     from financial_stylized_facts.report_language import english_html
+
     def sf7_card(html):
         return html.split('id="g0000-fact-7">', 1)[1].split("</section>", 1)[0]
+
     zh, en = sf7_card(text), sf7_card(english_html(text))
-    assert all(term in zh for term in ("条件均值模型 constant", "模型充分性诊断", "完成模拟参照"))
-    assert all(term in en for term in ("Conditional mean model constant", "Model adequacy diagnostics",
-                                       "Simulation references completed"))
+    main, supplement = zh.split('<details class="sf7-supplement">', 1)
+    assert "均值模型 · Constant-GARCH" in main and "主判据" in main
+    assert "残差诊断" not in main and "残差诊断" in supplement
+    assert "候选模型" in supplement and "ΔBIC" in supplement
+    assert "连续段 1" not in zh
+    assert "Conditional heavy tails" in en or "conditional heavy tails" in en
+    assert "Block bootstrap and refits" in en and "Candidate model" in en
+    record = result["groups"][0]["assessment"]["by_fact"]["7"]
+    exported = pd.read_csv(out/"assessment.csv").set_index("fact_id").loc[7]
+    assert exported["conclusion"] == record["conclusion"]
+    assert json.loads(exported["evidence"]) == record["evidence"]
     assert not re.search(r"[㐀-鿿]", en)
     assert re.findall(r'<img src="([^"]+)"', zh) == re.findall(r'<img src="([^"]+)"', en)
     assert text.count("data:image/png;base64,") == 18

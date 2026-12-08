@@ -5,7 +5,7 @@
 <p align="center"><img alt="Python 3.10+" src="examples/reports/images/badge-python.svg">
   <a href="LICENSE"><img alt="MIT License" src="examples/reports/images/badge-license.svg"></a>
   <img alt="11 Stylized Facts" src="examples/reports/images/badge-facts.svg">
-  <a href="https://github.com/dingv/financial-stylized-facts/releases/tag/v0.18.0"><img alt="GitHub release" src="examples/reports/images/badge-release.svg"></a></p>
+  <a href="https://github.com/dingv/financial-stylized-facts/releases/tag/v0.19.0"><img alt="GitHub release" src="examples/reports/images/badge-release.svg"></a></p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README_CN.md">简体中文</a> · <a href="#文档">文档</a> · <a href="#真实市场报告">真实市场报告</a></p>
 
@@ -25,6 +25,8 @@
 | 能源日频现货价格 | 2010–2025 | U.S. EIA | [BRENT](https://dingv.github.io/financial-stylized-facts/examples/reports/BRENT.zh.html) · [HENRYHUB](https://dingv.github.io/financial-stylized-facts/examples/reports/HENRYHUB.zh.html) |
 | 金属日频核算价（UAH/盎司） | 2010–2025 | National Bank of Ukraine | [GOLD_UAH](https://dingv.github.io/financial-stylized-facts/examples/reports/GOLD_UAH.zh.html) · [SILVER_UAH](https://dingv.github.io/financial-stylized-facts/examples/reports/SILVER_UAH.zh.html) |
 | 12 月到期交割期货小时价格 | 2025-10 – 2025-11 | Binance Vision | [BTC_FUT_202512](https://dingv.github.io/financial-stylized-facts/examples/reports/BTC_FUT_202512.zh.html) · [ETH_FUT_202512](https://dingv.github.io/financial-stylized-facts/examples/reports/ETH_FUT_202512.zh.html) |
+
+十二份市场示例使用评估规则 v9，均提供与页面语言一致的 PDF。 [中英文报告目录](https://dingv.github.io/financial-stylized-facts/examples/reports/)
 
 ## 报告及图表展示
 
@@ -100,11 +102,13 @@ CLI 和 Python API 默认生成中文报告。生成英文版可运行 `fsf anal
 | 4 | 聚合高斯化 | 随着收益聚合尺度增大，分布是否更接近高斯分布？ |
 | 5 | 间歇性 | 极端收益是否集中在特定长度的窗口内？ |
 | 6 | 波动聚集 | 较大的绝对收益之后，是否更容易再次出现较大的绝对收益？ |
-| 7 | 条件厚尾 | 经 GARCH 标准化后，残差是否仍有厚尾？ |
+| 7 | 条件厚尾 | GARCH 调整后，超额峰度是否下降，同时两项厚尾指标仍高于高斯基准？ |
 | 8 | 绝对收益自相关缓慢衰减 | 较远滞后范围内是否仍有波动相关性？ |
 | 9 | 杠杆效应 | 带符号收益与未来波动有怎样的关系？ |
 | 10 | 成交量与波动相关 | 同期成交量是否与波动幅度相关？ |
 | 11 | 时间尺度不对称 | 粗粒度波动在前时的相关性，是否强于细粒度波动在前时？ |
+
+已有报告可用 `fsf export REPORT_DIR --lang both --pdf` 生成中英文 PDF 下载页，复用已保存的结果和图形。导出需要 Chrome 或 Chromium。
 
 ## 文档
 

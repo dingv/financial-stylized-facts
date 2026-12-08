@@ -102,3 +102,14 @@ def test_coarse_scale_standardization_uses_the_same_conditional_mean():
     _, expected = fit_garch(r, conditional_mean="ar1")
     np.testing.assert_array_equal(pair["standardized_residual"], expected["standardized_residual"])
     assert np.ptp(pair["fitted_mean"]) > 0
+
+
+def test_gaussian_reference_marks_degenerate_observed_residuals_unavailable():
+    from financial_stylized_facts.statistics import distribution
+
+    residuals = np.zeros(550)
+    fit = {"parameters": {"persistence": .9}, "residual_distribution": distribution(residuals)}
+    reference = conditional_reference(np.ones(600), fit, {"standardized_residual": residuals}, AnalysisConfig())
+    assert reference["status"] == "not_computable"
+    assert reference["diagnostic_status"] == "unavailable"
+    assert reference["tests"] == []

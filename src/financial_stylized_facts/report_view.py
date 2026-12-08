@@ -1,6 +1,8 @@
 """One view model and one HTML template for live and archived reports."""
 import base64
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from urllib.parse import quote
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
@@ -25,7 +27,7 @@ def _warnings(group, config):
     return messages
 
 
-def render_report(result, directory, *, lang="zh"):
+def render_report(result, directory, *, lang="zh", pdf_link=None, alternate=None):
     from .report import _fmt
     if lang not in ("zh", "en"):
         raise ValueError("lang must be zh or en")
@@ -53,5 +55,26 @@ def render_report(result, directory, *, lang="zh"):
                       autoescape=select_autoescape(["html"]))
     env.filters["number"] = _fmt
     html = env.get_template("report.html").render(result=result, groups=views, config=config,
-                                                  clock_label=lag_label(config))
+                                                  clock_label=lag_label(config), pdf_link=pdf_link,
+                                                  alternate=alternate, lang=lang)
     return english_html(html) if lang == "en" else html
+
+def write_report(result, directory, *, lang="zh", filename="index.html", pdf=False, alternate=None, pdf_title=None):
+    """Write one language view and optionally its sibling PDF, reusing saved figures."""
+    from .report_pdf import pdf_filename, print_report_pdf
+    directory = Path(directory)
+    target = directory / filename
+    pdf_name = pdf_filename(pdf_title or result["title"], lang) if pdf else None
+    html = render_report(result, directory, lang=lang, pdf_link=quote(pdf_name) if pdf_name else None,
+                         alternate=alternate)
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, suffix=".html", delete=False) as temp:
+        staged = Path(temp.name)
+    try:
+        staged.write_text(html, encoding="utf-8")
+        if pdf_name:
+            print_report_pdf(staged, directory / pdf_name)
+        staged.chmod(0o644)
+        staged.replace(target)
+    finally:
+        staged.unlink(missing_ok=True)
+    return target

@@ -183,7 +183,7 @@ def test_degenerate_fitted_residual_is_unavailable_not_no_heavy_tails():
     ])
     a=assess(g,c)['by_fact']['7']
     assert a['conclusion']=='insufficient_data' and a['evidence_level']=='unavailable'
-    assert a['evidence']['segments'][0]['tail_pattern'] is None
+    assert a['evidence']['criteria']['kurtosis']['passed'] is None
 
 
 def test_aggregation_uses_all_raw_kurtoses_and_ignores_rmse():
@@ -198,28 +198,39 @@ def test_aggregation_uses_all_raw_kurtoses_and_ignores_rmse():
     assert fact["evidence"]["absolute_kurtosis_log_scale_slope"] < 0
 
 
-def test_conditional_tail_conclusions_keep_diagnostic_failures_separate():
-    g, c = example()
-    ref = dict(status="computed", supported_tail_metrics=2, tail_supported=True, diagnostic_status="failed",
-               formal_support=False, family_adjusted_tail_p=.01, adequacy_p=.01)
+@pytest.mark.parametrize(("kurtosis", "tail", "reduction", "expected"), [
+    (True, True, 2, "supported"),
+    (True, True, 0, "indicative"),
+    (True, False, -1, "indicative"),
+    (False, True, 2, "indicative"),
+    (False, False, 2, "not_detected"),
+    (True, None, 2, "insufficient_data"),
+    (None, False, 2, "insufficient_data"),
+    (True, True, None, "insufficient_data"),
+])
+def test_conditional_tail_conclusions_keep_diagnostic_failures_separate(kurtosis, tail, reduction, expected):
+    g, config = example()
+    ref = dict(status="computed", diagnostic_status="failed", adequacy_p=.01)
+    blocks = []
+    for length in config.bootstrap_block_lengths:
+        intervals = []
+        for name, flag, reference in (
+            ("excess_kurtosis", kurtosis, 0),
+            ("tail_probability_3sigma", tail, NORMAL_TAIL_3),
+        ):
+            # The last block controls the decision when the evidence is mixed
+            # across predeclared lengths.
+            strong = flag or length != config.bootstrap_block_lengths[-1]
+            intervals.append(dict(metric=name, status="degenerate" if flag is None and not strong else "computed",
+                                  lower=reference+.001 if strong else reference, upper=reference+.01))
+        blocks.append(dict(block_length=length, status="computed", intervals=intervals))
+    unc = dict(status="computed", blocks=blocks, estimates=dict(kurtosis_reduction=reduction,
+               raw_excess_kurtosis=4.0, excess_kurtosis=2.0, tail_probability_3sigma=.008))
     g["conditional_tails"].update(status="computed", n_evaluated=600, total_valid_returns=650, segments=[
-        dict(status="computed", segment=1, residual_distribution=dict(excess_kurtosis=4, tail_counts={"3":{"probability":.01}}),
-             reference_test=ref)])
-    def result():
-        return assess(g,c)["by_fact"]["7"]
-    a = result()
-    assert a["conclusion"] == "empirical_support"
-    assert a["evidence"]["counts"] == dict(reference_tested=1, both_tails_supported=1, diagnostics_passed=0, formal_support=0)
-    ref.update(diagnostic_status="unavailable")
-    assert result()["conclusion"] == "empirical_support"
-    ref.update(diagnostic_status="passed", formal_support=True)
-    assert result()["conclusion"] == "supported"
-    ref.update(supported_tail_metrics=1, tail_supported=False, formal_support=False)
-    assert result()["conclusion"] == "indicative"
-    ref.update(supported_tail_metrics=0)
-    assert result()["conclusion"] == "not_detected"
-    ref.update(supported_tail_metrics=2, tail_supported=True, formal_support=True)
-    g["conditional_tails"]["overall_reference"] = dict(status="unavailable", reason="合格段未全部完成模拟参照")
-    assert result()["conclusion"] == "insufficient_data"
-    g["conditional_tails"]["overall_reference"] = dict(status="computed", supported_tail_metrics=1, diagnostic_status="passed")
-    assert result()["conclusion"] == "indicative"
+        dict(status="computed", segment=1, reference_test=ref)], uncertainty=unc)
+    fact = assess(g, config)["by_fact"]["7"]
+    assert fact["rule_id"] == "sf7.v9"
+    assert fact["conclusion"] == expected
+    assert fact["notes"]
+    ref["diagnostic_status"] = "unavailable"
+    assert assess(g, config)["by_fact"]["7"]["conclusion"] == expected

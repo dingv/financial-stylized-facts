@@ -29,6 +29,41 @@ def block_indices(n, length, rng, method):
     return ((starts[:, None]+np.arange(length)) % n).ravel()[:n]
 
 
+def marginal_block_lengths(config, n):
+    if config.block_length is not None or config.ci_method != "auto":
+        return [config.ci_block(n, max(1, int(np.cbrt(n))))]
+    return list(config.bootstrap_block_lengths)
+
+
+def marginal_block_reason(lengths, block):
+    if min(lengths) < 2*block or sum(lengths) < 20*block:
+        return "至少一连续段不足两个块，或全路径不足二十个块；未删除短段凑样本"
+    return None
+
+
+def block_seed(config, seed_key, block):
+    digest = hashlib.sha256(f"{config.bootstrap_seed}:{seed_key}:{block}".encode()).digest()
+    return int.from_bytes(digest[:8], "little")
+
+
+def _standardized_tail_statistics(z):
+    n = len(z)
+    kurtosis = (n-1)/((n-2)*(n-3))*((n+1)*(np.mean(z**4)-3)+6)
+    return kurtosis, np.mean(np.abs(z) > 3)
+
+
+def marginal_tail_statistics(x):
+    """SF2's two tail statistics for a finite, aligned sample."""
+    if len(x) < 4 or not np.isfinite(x).all():
+        return np.nan, np.nan
+    y = x / (float(np.max(np.abs(x))) or 1.)
+    centered = y - y.mean()
+    m2 = np.mean(centered**2)
+    if m2 == 0:
+        return np.nan, np.nan
+    return _standardized_tail_statistics(centered / np.sqrt(m2))
+
+
 def marginal_statistics(x, volume=None, min_pairs=20):
     """Same finite-sample moment definitions as the descriptive diagnostics."""
     x = np.asarray(x, dtype=float)
@@ -46,8 +81,7 @@ def marginal_statistics(x, volume=None, min_pairs=20):
     n = len(y)
     z = centered/np.sqrt(m2)
     out[2] = np.sqrt(n*(n-1))/(n-2)*np.mean(z**3)
-    out[3] = (n-1)/((n-2)*(n-3))*((n+1)*(np.mean(z**4)-3)+6)
-    out[4] = np.mean(np.abs(z) > 3)
+    out[3:5] = _standardized_tail_statistics(z)
     robust = quantile_skewness(y)
     out[9] = robust if robust is not None else np.nan
     if volume is not None:
@@ -107,9 +141,7 @@ def uncertainty_diagnostics(sampled, config, seed_key=""):
     if n < 200:
         result.update(status="insufficient_data", reason="有效收益少于 200 条，暂不计算近似区间")
         return result
-    lengths = config.bootstrap_block_lengths
-    if config.block_length is not None or config.ci_method != "auto":
-        lengths = [config.ci_block(n, max(1, int(np.cbrt(n))))]
+    lengths = marginal_block_lengths(config, n)
     result["block_lengths"] = list(lengths)
     work = n*config.ci_reps*len(lengths)
     result["estimated_work"] = work
@@ -130,13 +162,12 @@ def uncertainty_diagnostics(sampled, config, seed_key=""):
         return result
     for block_length in lengths:
         row = {"block_length": block_length, "status": "insufficient_data", "reason": None, "intervals": []}
-        if any(len(s) < 2*block_length for s in segments) or n < 20*block_length:
-            row["reason"] = "至少一连续段不足两个块，或全路径不足二十个块；未删除短段凑样本"
+        row["reason"] = marginal_block_reason(result["segment_lengths"], block_length)
+        if row["reason"]:
             result["blocks"].append(row)
             continue
         # Independent keyed streams make adding paths or block choices order-invariant.
-        digest = hashlib.sha256(f"{config.bootstrap_seed}:{seed_key}:{block_length}".encode()).digest()
-        seed = int.from_bytes(digest[:8], "little")
+        seed = block_seed(config, seed_key, block_length)
         row["seed"] = seed
         rng = np.random.default_rng(seed)
         draws = np.empty((config.ci_reps, len(NAMES)))

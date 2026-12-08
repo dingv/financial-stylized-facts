@@ -46,6 +46,7 @@ def conditional_reference(returns, fit, arrays, config, seed_key='', budget=None
     """
     from .conditional import fit_garch
     from .intermittency import seed_for
+    from .statistics import distribution
     reps=config.conditional_bootstrap_reps
     result=dict(status='disabled',reason='条件厚尾模拟参照已关闭',method='gaussian_garch_simulate_refit',
                 reps=reps,completed_reps=0,failed_reps=0,tests=[],null='stationary Gaussian GARCH(1,1) with fitted conditional mean',
@@ -68,7 +69,7 @@ def conditional_reference(returns, fit, arrays, config, seed_key='', budget=None
     elif work>config.limit("conditional_bootstrap_max_work"):
         result.update(status='budget_exceeded',reason='超过模拟并重拟合的工作量预算');return result
     z=arrays['standardized_residual'];d=fit['residual_distribution']
-    observed=[d['excess_kurtosis'],d['tail_counts']['3']['probability'],portmanteau(z),portmanteau(z,True)]
+    observed=[d['excess_kurtosis'],d['tail_counts'].get('3', {}).get('probability'),portmanteau(z),portmanteau(z,True)]
     if any(v is None or not np.isfinite(v) for v in observed[:2]):
         result.update(status='not_computable',reason='残差尾部指标不可计算');return result
     rng=np.random.default_rng(seed_for(config,seed_key,'conditional-reference'))
@@ -79,11 +80,13 @@ def conditional_reference(returns, fit, arrays, config, seed_key='', budget=None
         r=gaussian_garch(fit['parameters'],len(returns),rng)
         try:
             fitted,values=fit_garch(r,config.garch_max_iter,config.garch_burn,DIAGNOSTIC_LAGS,config.min_pairs,
-                                    conditional_mean=config.conditional_mean)
+                                    conditional_mean=config.conditional_mean, diagnostics=False)
             if values is None:
                 continue
-            rd=fitted['residual_distribution'];zz=values['standardized_residual']
-            stats=[rd['excess_kurtosis'],rd['tail_counts']['3']['probability'],portmanteau(zz),portmanteau(zz,True)]
+            zz=values['standardized_residual']
+            rd = distribution(zz)
+            stats=[rd['excess_kurtosis'],rd['tail_counts'].get('3', {}).get('probability'),
+                   portmanteau(zz),portmanteau(zz,True)]
             if all(v is not None and np.isfinite(v) for v in stats[:2]):
                 indices.append(rep)
                 null.append(stats)

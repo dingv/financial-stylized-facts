@@ -5,7 +5,8 @@ import json
 from pathlib import Path
 from shutil import copyfile
 
-from financial_stylized_facts.report_view import render_report
+from financial_stylized_facts.report_pdf import pdf_filename
+from financial_stylized_facts.report_view import write_report
 
 
 def export(source, target):
@@ -23,24 +24,22 @@ def export(source, target):
         group = result["groups"][0]
         entry.update({k: summary[k] for k in ("canonical_sha256", "n_returns", "excess_kurtosis")})
         entry["assessment_rule_version"] = group["assessment"]["rule_version"]
+        entry["package_version"] = result["provenance"]["package_version"]
         entry["report_zh"] = f"{name}.zh.html"
+        pdf_title = f"{name} - Financial Stylized Facts"
+        for lang, key, other in (("en", "report", "report_zh"), ("zh", "report_zh", "report")):
+            filename = entry[key]
+            page = write_report(result, folder, lang=lang, filename=filename, pdf=True,
+                                alternate=entry[other], pdf_title=pdf_title)
+            pdf = folder / pdf_filename(pdf_title, lang)
+            for field, artifact in ((key, page), (key + "_pdf", pdf)):
+                copyfile(artifact, target / artifact.name)
+                entry[field] = artifact.name
+                entry[field + "_sha256"] = hashlib.sha256(artifact.read_bytes()).hexdigest()
         for key, value in list(entry.items()):
-            if not isinstance(value, str):
+            if not isinstance(value, str) or not value.endswith(".csv"):
                 continue
-            if key in ("report", "report_zh"):
-                english = key == "report"
-                html = render_report(result, folder, lang="en" if english else "zh")
-                href = entry["report_zh" if english else "report"]
-                language = "简体中文" if english else "English"
-                import re
-                html, count = re.subn(r"(<main\b[^>]*>)", r'\1<nav aria-label="Language"><a href="' + href + '">' + language + "</a></nav>", html, count=1)
-                if not count:
-                    raise ValueError(f"Missing main element in {value}")
-                (target / value).write_text(html, encoding="utf-8")
-            elif value.endswith(".csv"):
-                copyfile(folder / f"{key}.csv", target / value)
-            else:
-                continue
+            copyfile(folder / f"{key}.csv", target / value)
             entry[key + "_sha256"] = hashlib.sha256((target / value).read_bytes()).hexdigest()
         links.append(f'<li><a href="{name}.html">{name}</a> · <a lang="zh" href="{name}.zh.html">中文</a></li>')
     manifest.write_text(json.dumps(entries, ensure_ascii=False, indent=2) + "\n")

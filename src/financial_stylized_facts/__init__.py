@@ -1,6 +1,6 @@
 """Cross-market diagnostics. Public entry points: AnalysisConfig, analyze_csv."""
 
-__version__ = "0.18.0"
+__version__ = "0.19.0"
 
 from .data import AnalysisConfig
 

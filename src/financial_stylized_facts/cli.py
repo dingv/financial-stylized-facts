@@ -120,8 +120,24 @@ def main(argv=None):
     analyze.add_argument("--title", default="金融市场 · 统计评估报告")
     for command in (demo, prepared, analyze):
         command.add_argument("--lang", choices=("zh","en"), default="zh", help="Report language (default: zh)")
+    for command in (prepared, analyze):
+        command.add_argument("--pdf", action="store_true", help="Also render a downloadable PDF with Chrome")
+    export = commands.add_parser("export", help="Render saved results and figures without re-running analysis")
+    export.add_argument("report", type=Path, help="Existing report directory with results.json and figures")
+    export.add_argument("--lang", choices=("zh", "en", "both"), default="both")
+    export.add_argument("--pdf", action="store_true", help="Also render downloadable PDFs with Chrome")
     args = parser.parse_args(argv)
     try:
+        if args.command == "export":
+            from .report_view import write_report
+            archived = json.loads((args.report / "results.json").read_text(encoding="utf-8"))
+            languages = ("zh", "en") if args.lang == "both" else (args.lang,)
+            for lang in languages:
+                alternate = f"index.{'en' if lang == 'zh' else 'zh'}.html" if len(languages) == 2 else None
+                path = write_report(archived, args.report, lang=lang, filename=f"index.{lang}.html",
+                                    pdf=args.pdf, alternate=alternate)
+                print(path.resolve())
+            return 0
         if args.command == "demo":
             from .demo import run_demo
             result=run_demo(args.output,args.kind,args.seed,args.observations,lang=args.lang)
@@ -149,10 +165,10 @@ def main(argv=None):
                 config = AnalysisConfig(**manifest["analysis_config"])
             except TypeError as exc:
                 raise ValueError("转换清单包含不支持的配置字段") from exc
-            result = analyze_csv(args.input/"prices.csv", args.output, config, title=args.title,lang=args.lang, source_provenance=manifest)
+            result = analyze_csv(args.input/"prices.csv", args.output, config, title=args.title,lang=args.lang, source_provenance=manifest, pdf=args.pdf)
         else:
             kwargs = {k: getattr(args, k) for k in AnalysisConfig.__dataclass_fields__}
-            result = analyze_csv(args.input, args.output, AnalysisConfig(**kwargs), title=args.title,lang=args.lang)
+            result = analyze_csv(args.input, args.output, AnalysisConfig(**kwargs), title=args.title,lang=args.lang, pdf=args.pdf)
     except (ValueError, OSError) as exc:
         print(f"无法生成报告：{exc}", file=sys.stderr)
         return 2

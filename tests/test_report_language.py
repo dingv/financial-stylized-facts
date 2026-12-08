@@ -61,7 +61,7 @@ def test_public_report_parity(chinese):
         assert numbers.findall(english) == numbers.findall(chinese_text)
     assert "p1-sf6" in [element[2] for element in en.elements]
     assert "g0000-fact-6" in en.section_ids
-    assert not [v for v in en.visible if v != "简体中文" and re.search(r"[\u3400-\u9fff]", v)]
+    assert not [v for v in en.visible if v not in {"简体中文", "中文"} and re.search(r"[\u3400-\u9fff]", v)]
 
 
 @pytest.mark.parametrize(("original", "expected"), [
@@ -74,7 +74,7 @@ def test_diagnostics_and_numeric_formatting(original, expected):
     assert translate(original) == expected
 
 
-def test_multisegment_reference_and_incomplete_coverage():
+def test_multisegment_interval_and_incomplete_coverage():
     from jinja2 import Environment, FileSystemLoader
 
     from financial_stylized_facts.data import AnalysisConfig
@@ -84,25 +84,48 @@ def test_multisegment_reference_and_incomplete_coverage():
     templates = GALLERY.parents[1] / "src/financial_stylized_facts/templates"
     env = Environment(loader=FileSystemLoader(templates), autoescape=True)
     env.filters["number"] = _fmt
+    row = dict(name="条件厚尾", conclusion="supported", label="条件厚尾有统计支持",
+               evidence_label="区间证据",
+               summary="调整后的两项厚尾指标均获区间支持，且同一批收益的超额峰度下降。",
+               metrics=[], evidence=dict(criteria=dict(
+                   kurtosis=dict(passed=True, range=[.3, 4.5]),
+                   tail=dict(passed=True, range=[.006, .02]),
+                   reduction=dict(passed=True)),
+                   estimates=dict(excess_kurtosis=2.1, tail_probability_3sigma=.01,
+                                  raw_excess_kurtosis=4, kurtosis_reduction=1.9)))
     group = dict(id="g0000", asset_id="test", path_id="multi", distribution=dict(n=1400, std=.01, excess_kurtosis=2.1),
-                 images=dict(timeline="timeline.png"), warnings=[], assessment=dict(by_fact={"7": dict(
-                     name="条件厚尾", conclusion="supported", label="整体条件厚尾有统计支持", evidence_label="模拟参照检验",
-                     summary="2/2 段参与整体检验，覆盖 1400/1500 条收益。按段内残差数加权，双指标联合 p=0.025，整体残差相关诊断 p=0.48。",
-                     metrics=[])}), conditional_tails=dict(total_segments=2, eligible_segments=2, fitted_segments=2,
-                     segments=[], overall_reference=dict(status="computed", tests=[
-                         dict(null_lower=-.28, null_upper=.35), dict(null_lower=.001, null_upper=.005)])))
+                 images=dict(timeline="timeline.png"), warnings=[], assessment=dict(by_fact={"7": row}),
+                 conditional_tails=dict(eligible_segments=2, fitted_segments=1, n_evaluated=1400,
+                                        total_valid_returns=1600, uncertainty={},
+                                        segments=[dict(segment=1, status="computed", mean_model="constant",
+                                                       start="2010-01-01", end="2010-06-01", n_evaluated=1400),
+                                                  dict(segment=2, status="insufficient_data",
+                                                       reason="连续收益少于 500 条")]))
+    row["notes"] = ["GARCH 调整后仍有未解释的时间依赖，对创新项厚尾的归因需谨慎。"]
     result = dict(title="Test", provenance={})
-    render = lambda: env.get_template("report.html").render(result=result, groups=[group], config=AnalysisConfig())
+
+    def render():
+        return env.get_template("report.html").render(result=result, groups=[group], config=AnalysisConfig())
+
     zh = render()
     en = english_html(zh)
     assert Structure(zh).elements == Structure(en).elements
-    assert "joint tail p-value is 0.025" in en and "diagnostic p-value is 0.48" in en
-    assert "[-0.28, 0.35]" in en and "[0.001, 0.005]" in en
-    group["conditional_tails"].update(fitted_segments=1, overall_reference=dict(status="unavailable"),
-                                     segments=[dict(segment=2, status="insufficient_data", reason="连续收益少于 500 条")])
-    row = group["assessment"]["by_fact"]["7"]
-    row.update(conclusion="insufficient_data", label="无法评估", summary="合格段未全部完成模拟参照")
+    for html, annotation, caveat in (
+        (zh, "模型诊断：标准化残差仍存在一定的时间依赖。", row["notes"][0]),
+        (en, "Model diagnostics: Some time dependence remains in the standardized residuals.",
+         "Time dependence remains after GARCH adjustment, so attribution to the innovations warrants caution."),
+    ):
+        card = html.split('id="g0000-fact-7">', 1)[1].split("</section>", 1)[0]
+        main, supplement = card.split('<details class="sf7-supplement">')
+        assert f'<p class="caption sf7-diagnostic">{annotation}</p>' in main
+        assert 'class="notice"' not in main
+        assert caveat in supplement and caveat not in main
+    assert "Statistical support for conditional heavy tails" in en
+    assert "[0.3, 4.5]" in en and "[0.600%, 2.000%]" in en
+    row.update(conclusion="insufficient_data", label="数据不足或评估不可用",
+               summary="达到样本要求的连续段未全部完成拟合，整体区间不可用")
+    row["evidence"]["criteria"]["tail"].update(passed=None, range=None)
     en = english_html(render())
-    assert "Some eligible segments lack a completed simulation reference." in en
+    assert "some eligible segments lack a valid fit" in en
     assert "Fewer than 500 consecutive returns" in en
-    assert "[-0.28, 0.35]" not in en
+    assert "[0.600%, 2.000%]" not in en

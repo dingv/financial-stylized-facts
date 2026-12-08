@@ -135,9 +135,9 @@ fsf analyze prices.csv --output /tmp/mbb-report --frequency 5min --timezone UTC 
 
 ### 多交易日计算与资源配置
 
-SF7 的均值模型由 `--conditional-mean constant|ar1|auto` 设置，默认是 `constant`。`auto` 在相同收益范围比较两种模型的 BIC，并在每次高斯模拟重拟合时重复选择。
+SF7 的均值模型由 `--conditional-mean constant|ar1|auto` 设置，默认是 `constant`。`auto` 在相同收益范围比较两种模型的 BIC，并在每次区块重采样和高斯模拟重拟合时重复选择。
 
-默认完成所有合格窗口、连续段和预设重复。各项 `*_max_work`、`garch_max_points`、`garch_max_segments` 和 `long_memory_max_windows` 默认为 `None`，也可以在 Python API 中指定正整数。CLI 使用对应的连字符参数，例如 `--permutation-max-work 20000000`。采样网格保护、GARCH 优化器最大迭代次数、最少样本与有效重复要求仍然适用。每个交易段独立处理；当日分钟收益不足 500 条时，该段不参与 GARCH。SF7 跨段检验保留按计划段数的校正，多段时会更保守。
+默认完成所有合格窗口、连续段和预设重复。各项 `*_max_work`、`garch_max_points`、`garch_max_segments` 和 `long_memory_max_windows` 默认为 `None`，也可以在 Python API 中指定正整数。CLI 使用对应的连字符参数，例如 `--permutation-max-work 20000000`。采样网格保护、GARCH 优化器最大迭代次数、最少样本与有效重复要求仍然适用。每个交易段独立处理；当日分钟收益不足 500 条时，该段不参与 GARCH。SF7 的区块区间需要全部合格段完成拟合，并按实际评估数加权。高斯模拟的逐段参照沿用按计划段数的校正。
 
 SF5 在每段均匀无放回抽取固定数量的事件位置；所有窗口和等待间隔共用同一组位置，仅接受与观测资格集合一致的排列。新算法固定种子可复现，与历史稠密洗牌的随机序列可能不同。JSON 记录抽样器、尝试与接受次数、计划工作量和显式预算。CLI 在长任务运行时报告 GARCH 段和 Bootstrap 尺度。
 
@@ -157,3 +157,13 @@ folder = Path("aapl-report")
 results = json.loads((folder / "results.json").read_text(encoding="utf-8"))
 (folder / "index.en.html").write_text(render_report(results, folder, lang="en"), encoding="utf-8")
 ```
+
+## PDF 下载
+
+在 `fsf analyze` 或 `fsf analyze-prepared` 后加 `--pdf`，可在生成 HTML 时同时导出所选语言的 PDF。已有报告可直接从保存的结果和图形重建中英文页面。
+
+```bash
+fsf export REPORT_DIR --lang both --pdf
+```
+
+两个入口为 `index.zh.html` 和 `index.en.html`，各自顶部提供同语言 PDF。下载名采用报告标题及语言。PDF 打印全部资产和路径的正文、核心表格和图形，折叠的补充结果可在 HTML 查看，完整数值见 JSON 和 CSV。默认仅生成 HTML。使用系统 Chrome 或 Chromium，可用 `FSF_CHROME` 指定可执行文件。中文 PDF 的生成环境需要安装中文字体，例如 Noto Sans CJK SC。

@@ -22,6 +22,7 @@
 - **波动聚集**：绝对收益的预设 lag 1–K 平均 ACF 为主要统计量，联合区间下界大于零给统计支持；平方收益和局部 lag 作对照。
 - **杠杆效应**：`corr(r[t], abs(r[t+k]))`，默认对正 lag 1–10 等权取均值并推断方向。另算未来减过去的联合区间。平方收益及逐 lag 校正结果均为补充。
 - **时间尺度不对称**：同一非重叠粗区间的 `C=abs(sum(r))` 与 `F=mean(abs(r))`，检验 `corr(F[t],C[t+k])−corr(C[t],F[t+k])`。对预设粗 lag 1–K 取平均差，用联合区间判断方向。负向支持表示粗波动在前更强。
+- **条件厚尾**：复用 SF2 区块区间框架，每次重采样原始收益后按原设置重拟合 GARCH。调整后超额峰度与 3σ 尾概率的各预设块长区间下界分别超过零和 0.270%，且同样本峰度点估计下降时给出统计支持。缺少任何必要区间时报告不可用。Gaussian GARCH 模拟和残差诊断用于辅助解释。见[统计方法](methods.md#条件厚尾)。
 - **缓慢衰减**：从 lag 5 起，在原始相关系数尺度拟合完整范围（含非正值）的配对 Pearson 相关，并读预设远端 Mean ACF 的联合区间、前后段均值差及 β 的区块重拟合区间；不因单个负值停止。拟合边界、R²及范围规则见学习指南。模型比较与分段持续性作补充。
 
 相关检验的主要带宽为 `max(abs(k), floor(4*(n/100)^(2/9)))`，n 是该尺度的有效配对数。每个代理、每个方向的预设 lag 家族使用双侧 Holm 校正；无效 lag 以 p=1 保留在校正计划中，实际 p 输出为空。默认主检验至少 200 对、且不少于 `20*(bandwidth+1)` 对。这个有限样本门槛是库的适用性规则，带宽公式来自 statsmodels；两者分别记录。
@@ -58,6 +59,12 @@
 
 ```bash
 python -m tests.validation.validate_primary_assessments --output /tmp/primary-validation.json
+```
+
+SF7 可用固定种子的 Gaussian GARCH、较强波动率混合的 Gaussian AR(1)-GARCH 和 Student-t(6) AR(1)-GARCH 验证。每种过程使用 12 条 1440 点路径，保留默认区块长度、重复次数和置信水平。输出记录三项判据和逐块长区间。设定用于有限样本校验，Student-t(6) 的高阶矩条件属于压力测试。
+
+```bash
+python -m tests.validation.validate_conditional_block --output /tmp/sf7-block-validation.jsonl
 ```
 
 ## 方法来源

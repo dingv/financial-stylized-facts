@@ -55,3 +55,13 @@ python examples/plot_assessment_overview.py
 ```
 
 绘图需要中文字体（如 Noto Sans CJK）；可用 `--font /path/to/font` 指定字体文件。
+
+## Refresh the bilingual gallery
+
+Run the twelve frozen examples once, then export the saved results and figures to the gallery. The exporter uses Chrome or Chromium for the two PDF files per market. Its target is the existing gallery directory containing the manifest.
+
+```bash
+python examples/run_reports.py --dataset all --output /tmp/fsf-examples
+python examples/export_site.py /tmp/fsf-examples
+python examples/plot_assessment_overview.py --output examples/reports/images/assessment-overview.en.svg
+```

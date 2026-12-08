@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.19.0 · 2026-12-08
+
+### Conditional heavy tails (SF7)
+
+- Assessment rules v9 use within-segment block bootstrap intervals for adjusted excess kurtosis and the two-sided 3σ tail probability. Every replicate refits GARCH and repeats same-sample BIC selection in auto mode.
+- Statistical support requires both intervals to clear their Gaussian references at every configured block length, plus a positive point-estimate reduction in matched-sample excess kurtosis.
+- Retain constant mean as the default, with explicit AR(1) and auto modes. Keep the Gaussian GARCH reference and residual diagnostics as supplementary information. Display residual time dependence as a subdued note with the attribution caveat in the supplementary results.
+
+### Reporting
+
+- Add opt-in PDF exports with Chrome or Chromium through the CLI and saved-report export. Chinese and English views use the same figures.
+- Refresh the twelve bilingual market examples with v9 results and language-specific PDF downloads.
+
 ## 0.18.0 · 2026-12-07
 
 ### Conditional heavy tails (SF7)
