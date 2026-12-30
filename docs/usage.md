@@ -135,6 +135,10 @@ fsf analyze prices.csv --output /tmp/mbb-report --frequency 5min --timezone UTC 
 
 ### 多交易日计算与资源配置
 
+SF7 输出中，`conditional_summary.csv` 每条路径一行，包含合格段拟合情况、覆盖率、整体统计量、区块区间状态、高斯参照状态与主判定。`conditional.csv` 按段给出参数和描述量，`conditional_attempts.csv` 保留各均值模型的初值、优化退出码、参数合法性与选择记录。负对数似然在标准化单位比较，输出的 μ、ω 恢复到原始单位。参数参照无法判断时 `formal_support` 为空。
+
+`results.json` 中 `conditional_tails.status` 覆盖所有连续段，含过短段。`eligible_fit_status` 只看达到门槛的段。`attempted_points` 计尝试拟合的原始收益，`n_fit` 只计入选解的拟合样本，`n_evaluated` 计剔除初始化期后的残差。`evaluated_fraction` 的分母是所有有效收益。若合格段仅部分成功，`uncertainty.estimates` 为空，`subset_estimates` 仅供描述，`estimate_scope` 为 `fitted_subset_only`。
+
 SF7 的均值模型由 `--conditional-mean constant|ar1|auto` 设置，默认是 `constant`。`auto` 在相同收益范围比较两种模型的 BIC，并在每次区块重采样和高斯模拟重拟合时重复选择。
 
 默认完成所有合格窗口、连续段和预设重复。各项 `*_max_work`、`garch_max_points`、`garch_max_segments` 和 `long_memory_max_windows` 默认为 `None`，也可以在 Python API 中指定正整数。CLI 使用对应的连字符参数，例如 `--permutation-max-work 20000000`。采样网格保护、GARCH 优化器最大迭代次数、最少样本与有效重复要求仍然适用。每个交易段独立处理；当日分钟收益不足 500 条时，该段不参与 GARCH。SF7 的区块区间需要全部合格段完成拟合，并按实际评估数加权。高斯模拟的逐段参照沿用按计划段数的校正。

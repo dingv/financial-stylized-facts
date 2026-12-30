@@ -35,6 +35,15 @@ def render_report(result, directory, *, lang="zh", pdf_link=None, alternate=None
     directory = Path(directory).resolve()
     views = []
     for index, group in enumerate(result["groups"]):
+        # v9 archives could put subset-only point estimates in the overview.
+        ct = group.get("conditional_tails", {})
+        if (0 < ct.get("fitted_segments", 0) < ct.get("eligible_segments", 0)
+                and "eligible_fit_status" not in ct):
+            assessment = group["assessment"]
+            facts = assessment["by_fact"]
+            fact = dict(facts["7"], metrics=[], evidence=dict(facts["7"]["evidence"], estimates={}))
+            group = dict(group, conditional_tails=dict(ct, eligible_fit_status="partial"),
+                         assessment=dict(assessment, by_fact={**facts, "7": fact}))
         quality = group["quality"]
         images = {}
         for key, relative in group["figures"].items():

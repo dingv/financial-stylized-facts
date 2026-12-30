@@ -323,7 +323,9 @@ def assess(group, config):
     ci = ct.get("uncertainty")
     if not isinstance(ci, dict):
         ci = {"blocks": []}
-    estimates = ci.get("estimates", {})
+    # Older archives placed partial-sample point estimates in estimates.
+    incomplete = ct.get("fitted_segments", 0) < ct.get("eligible_segments", 0)
+    estimates = {} if incomplete else ci.get("estimates", {})
     kurtosis = block_evidence({"uncertainty": ci}, config, "excess_kurtosis")
     tail = block_evidence({"uncertainty": ci}, config, "tail_probability_3sigma", NORMAL_TAIL_3)
     reduction = estimates.get("kurtosis_reduction")
@@ -361,6 +363,14 @@ def assess(group, config):
     caution = ref.get("diagnostic_status") == "failed" or any(
         row.get("reference_test", {}).get("diagnostic_status") == "failed" for row in fitted)
     notes = ["GARCH 调整后仍有未解释的时间依赖，对创新项厚尾的归因需谨慎。"] if caution else []
+    if ct.get("near_unit_segments"):
+        notes.append("持续性接近或达到 1。区块区间的覆盖率可能不稳，不能据此将厚尾归因于创新项。")
+    sample = {key: ct.get(key) for key in (
+        "eligible_fit_status", "total_segments", "eligible_segments", "attempted_segments", "fitted_segments",
+        "total_valid_returns", "eligible_points", "attempted_points", "n_fit", "n_evaluated", "evaluated_fraction",
+        "near_unit_segments", "unit_boundary_segments")}
+    sample["estimate_scope"] = ci.get("estimate_scope", "none" if not fitted else
+                                      "fitted_subset_only" if incomplete else "all_eligible")
     metrics = []
     for name, key, factor, unit, check in (
         ("调整后超额峰度", "excess_kurtosis", 1, "", kurtosis),
@@ -375,7 +385,13 @@ def assess(group, config):
             metrics.append(row)
     add(7, conclusion, label, summary, metrics, level=level, notes=notes,
         evidence={"criteria": criteria, "estimates": estimates, "n_evaluated": ct["n_evaluated"],
-                  "diagnostic_status": ref.get("diagnostic_status", "unavailable")})
+                  "sample": sample, "reference_status": ref.get("status", "unavailable"),
+                  "reference_formal_support": ref.get("formal_support"), "reference_reason": ref.get("reason"),
+                  "diagnostic_status": ref.get("diagnostic_status", "unavailable"),
+                  "residual_dependence_detected": (True if caution else False if ref.get("diagnostic_status") == "passed" else None)})
+    if ct.get("eligible_segments") and ct.get("total_valid_returns"):
+        rows["7"]["scope_note"] = (f"合格段拟合 {ct['fitted_segments']}/{ct['eligible_segments']}，"
+                                   f"残差覆盖 {ct['n_evaluated']}/{ct['total_valid_returns']}。")
     rows["7"].update(inference_status=ci.get("status", "unavailable"),
                      inference_reason=reason, computation_status=ct["status"])
 

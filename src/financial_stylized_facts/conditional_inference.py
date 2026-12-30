@@ -1,4 +1,6 @@
 """Fitted Gaussian-GARCH reference: simulate, refit, then evaluate residuals."""
+from collections import Counter
+
 import numpy as np
 from scipy.stats import beta
 
@@ -6,7 +8,8 @@ from scipy.stats import beta
 def gaussian_garch(parameters, n, rng, burn=2000):
     """Stationary-variance initialization followed by burn-in; original units."""
     p=parameters
-    if not 0<=p['alpha']+p['beta']<1 or p['omega']<=0:
+    if (not 0 <= p["alpha"] + p["beta"] < 1 or min(p["alpha"], p["beta"]) < 0
+            or not np.isfinite(p["omega"]) or p["omega"] <= 0):
         raise ValueError('Simulation requires stationary positive GARCH variance')
     shocks=rng.normal(size=n+burn)
     output=np.empty(len(shocks));variance=p['omega']/(1-p['alpha']-p['beta'])
@@ -44,7 +47,7 @@ def conditional_reference(returns, fit, arrays, config, seed_key='', budget=None
     order. Failed refits count as exceedances (conservative upper p bound), never
     silently disappear. This is a plug-in parametric bootstrap, not an exact test.
     """
-    from .conditional import fit_garch
+    from .conditional import fit_garch, count_refits, NEAR_UNIT
     from .intermittency import seed_for
     from .statistics import distribution
     reps=config.conditional_bootstrap_reps
@@ -52,12 +55,12 @@ def conditional_reference(returns, fit, arrays, config, seed_key='', budget=None
                 reps=reps,completed_reps=0,failed_reps=0,tests=[],null='stationary Gaussian GARCH(1,1) with fitted conditional mean',
                 generating_mean=fit.get('mean_model', 'constant'), refit_mean=config.conditional_mean,
                 simulation_burn=2000,refit=True,seed_key=seed_key,estimated_work=0,
-                tail_supported=None,formal_support=False,adequacy_rejected=None,
+                tail_supported=None,formal_support=None,adequacy_rejected=None,
                 diagnostic_status='unavailable',diagnostic_lags=DIAGNOSTIC_LAGS,
                 alpha=REFERENCE_ALPHA,diagnostic_adjustment='bonferroni_two_series')
     if not reps:
         return result
-    if fit['parameters']['persistence']>=.995:
+    if fit['parameters']['persistence'] >= NEAR_UNIT:
         result.update(status='unstable_null',reason='拟合持续性接近 1；平稳 Gaussian GARCH 模拟参照不可靠')
         return result
     work=(len(returns)+2000)*reps
@@ -76,11 +79,13 @@ def conditional_reference(returns, fit, arrays, config, seed_key='', budget=None
     indices=[]
     null=[]
     models={}
+    effort = Counter()
     for rep in range(reps):
         r=gaussian_garch(fit['parameters'],len(returns),rng)
         try:
             fitted,values=fit_garch(r,config.garch_max_iter,config.garch_burn,DIAGNOSTIC_LAGS,config.min_pairs,
                                     conditional_mean=config.conditional_mean, diagnostics=False)
+            count_refits(effort, fitted)
             if values is None:
                 continue
             zz=values['standardized_residual']
@@ -94,7 +99,8 @@ def conditional_reference(returns, fit, arrays, config, seed_key='', budget=None
                 models[model]=models.get(model, 0)+1
         except (ValueError,RuntimeError,FloatingPointError,np.linalg.LinAlgError):
             continue
-    result.update(replicate_indices=indices, replicate_statistics=null, refit_model_counts=models)
+    result.update(replicate_indices=indices, replicate_statistics=null, refit_model_counts=models,
+                  refit_effort=dict(effort))
     count=len(null);failed=reps-count
     result.update(completed_reps=count,failed_reps=failed)
     if count<.95*reps:
@@ -152,7 +158,7 @@ def summarize_reference(ref, family_size=1):
                tail_supported=supported, adequacy_p=adequacy, adequacy_rejected=rejected,
                diagnostic_status="unavailable" if rejected is None else "failed" if rejected else "passed",
                diagnostic_lags=DIAGNOSTIC_LAGS, alpha=REFERENCE_ALPHA,
-               diagnostic_adjustment="bonferroni_two_series", formal_support=supported and rejected is False)
+               diagnostic_adjustment="bonferroni_two_series", formal_support=None if rejected is None else supported and not rejected)
 
 
 def finalize_conditional(result, family_size):
@@ -171,8 +177,12 @@ def overall_reference(segments, planned):
     out = dict(status="unavailable", reason="合格段未全部完成模拟参照",
                planned_segments=planned, included_segments=len(rows),
                null="independent_segment_gaussian_garch", weighting="n_evaluated", tests=[],
-               diagnostic_status="unavailable", formal_support=False)
+               diagnostic_status="unavailable", formal_support=None)
     if not rows or len(rows) != planned:
+        out["incomplete_segments"] = [
+            dict(segment=s.get("segment"), status=s.get("reference_test", {}).get("status", s.get("status")))
+            for s in segments if s.get("status") != "insufficient_data"
+            and s.get("reference_test", {}).get("status") != "computed"]
         return out
     weights = np.array([s["n_evaluated"] for s in rows], dtype=float)
     weights /= weights.sum()

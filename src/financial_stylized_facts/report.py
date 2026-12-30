@@ -804,7 +804,7 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
     skewness_rows = []
     volume_rows, timescale_rows, timescale_mean_rows = [], [], []
     volume_lag_rows, volume_lag_interval_rows = [], []
-    conditional_rows = []
+    conditional_rows, conditional_summaries, optimizer_rows = [], [], []
     uncertainty_rows = []
     dependence_rows, primary_dependence_rows = [], []
     first_passage_rows = []
@@ -829,8 +829,19 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
             fano_rows.append({'asset_id':asset,'path_id':path,**row})
         for segment in diagnostics['conditional_tails']['segments']:
             ref=segment.get('reference_test',{})
+            for mean, candidate in segment.get("mean_selection", {}).get("candidates", {}).items():
+                for attempt in candidate.get("attempts") or []:
+                    optimizer_rows.append(dict(asset_id=asset, path_id=path, segment=segment["segment"],
+                        mean_model=mean, selected_mean=mean == segment.get("mean_model"),
+                        **{key: attempt.get(key) for key in (
+                            "start", "starting_values", "optimizer_status", "optimizer_message",
+                            "optimizer_iterations", "optimizer_nobs", "optimizer_persistence", "optimizer_nll",
+                            "status", "reason", "selected", "nll", "flags", "warnings")},
+                        **attempt.get("parameters", {})))
             for test in ref.get('tests',[]) or [{}]:
                 reference_rows.append({'asset_id':asset,'path_id':path,'segment':segment['segment'],
+                    'fit_status':segment['status'],'n':segment['n'],'n_fit':segment['n_fit'],
+                    'n_evaluated':segment['n_evaluated'],
                     'status':ref.get('status',segment['status']),'reference_status':ref.get('status'),
                     'reason':ref.get('reason',segment.get('reason')),
                     'replications':ref.get('reps'),'completed_refits':ref.get('completed_reps'),'failed_refits':ref.get('failed_reps'),
@@ -850,6 +861,15 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
                                   "n": td["n"], "status": td["status"], "reason": td["reason"], **row})
         item["findings"] = summarize(item, config, sampled)
         item["assessment"] = assess(item, config)
+        fact = item["assessment"]["by_fact"]["7"]
+        evidence = fact["evidence"]
+        conditional_summaries.append(dict(
+            asset_id=asset, path_id=path, **evidence["sample"],
+            **{key: evidence["estimates"].get(key) for key in ("excess_kurtosis", "tail_probability_3sigma",
+               "raw_excess_kurtosis", "raw_tail_probability_3sigma", "kurtosis_reduction")},
+            **{key: evidence[key] for key in ("reference_status", "reference_formal_support", "diagnostic_status")},
+            reference_reason=evidence["reference_reason"],
+            **{key: fact[key] for key in ("computation_status", "inference_status", "inference_reason", "conclusion")}))
         for row in item["assessment"]["by_fact"].values():
             assessment_rows.append({"asset_id": asset, "path_id": path, **{
                 k: json.dumps(v, ensure_ascii=False, allow_nan=False) if isinstance(v, (dict, list)) else v
@@ -953,6 +973,8 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
             conditional_rows.append({"asset_id": asset, "path_id": path, "segment": row["segment"], "session_id": row["session_id"],
                                      "start": row["start"], "end": row["end"], "n": row["n"], "status": row["status"], "reason": row.get("reason"),
                                      "n_evaluated": row.get("n_evaluated"), "optimizer_status": row.get("optimizer_status"),
+                                     "selected_start": row.get("selected_start"), "retry_reason": row.get("retry_reason"),
+                                     "reference_status": row.get("reference_test", {}).get("status"),
                                      "mean_model": row.get("mean_model"), "n_fit": row.get("n_fit"), "bic": row.get("bic"),
                                      "requested_mean": row.get("mean_selection", {}).get("requested"),
                                      "selection_reason": row.get("mean_selection", {}).get("reason"),
@@ -1063,7 +1085,14 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
     pd.DataFrame(volume_lag_interval_rows, columns=["asset_id", "path_id", "proxy", "unit", "lag", "lag_seconds", "observation_unit", "bandwidth", "estimate", "pair_count", "standard_error", "lower", "upper", "familywise_lower", "familywise_upper", "status", "reason","ci_method","confidence_level","block_length","seed","bootstrap_samples","p_value","adjusted_p","adjustment","reject"]).to_csv(output_dir/"volume_lag_intervals.csv", index=False)
     pd.DataFrame(timescale_mean_rows).to_csv(output_dir/"timescale_means.csv", index=False)
     pd.DataFrame(timescale_rows, columns=["asset_id", "path_id", "coarse_factor", "lag", "separation_seconds", "observation_unit", "fine_leads_coarse", "coarse_leads_fine", "difference", "forward_pairs", "reverse_pairs"]).to_csv(output_dir/"timescale.csv", index=False)
-    pd.DataFrame(conditional_rows, columns=["asset_id", "path_id", "segment", "session_id", "start", "end", "n", "status", "reason", "n_evaluated", "optimizer_status", "mean_model", "n_fit", "bic", "requested_mean", "selection_reason", "candidate_bics", "raw_excess_kurtosis", "residual_excess_kurtosis", "raw_tail_probability_3sigma", "residual_tail_probability_3sigma", "mu", "phi", "omega", "alpha", "beta", "persistence", "flags"]).to_csv(output_dir/"conditional.csv", index=False)
+    pd.DataFrame(conditional_rows, columns=["asset_id", "path_id", "segment", "session_id", "start", "end", "n", "status", "reason", "n_evaluated", "optimizer_status", "mean_model", "n_fit", "bic", "requested_mean", "selection_reason", "candidate_bics", "raw_excess_kurtosis", "residual_excess_kurtosis", "raw_tail_probability_3sigma", "residual_tail_probability_3sigma", "mu", "phi", "omega", "alpha", "beta", "persistence", "flags", "selected_start", "retry_reason", "reference_status"]).to_csv(output_dir/"conditional.csv", index=False)
+    pd.DataFrame(optimizer_rows, columns=[
+        "asset_id", "path_id", "segment", "mean_model", "selected_mean", "start", "starting_values",
+        "optimizer_status", "optimizer_message", "optimizer_iterations", "optimizer_nobs",
+        "optimizer_persistence", "optimizer_nll", "status", "reason", "selected", "nll", "flags", "warnings",
+        "mu", "phi", "omega", "alpha", "beta", "persistence"
+    ]).to_csv(output_dir/"conditional_attempts.csv", index=False)
+    pd.DataFrame(conditional_summaries).to_csv(output_dir/"conditional_summary.csv", index=False)
     pd.DataFrame(uncertainty_rows, columns=["asset_id", "path_id", "block_length", "metric", "estimate", "lower", "upper", "bootstrap_se", "confidence_level", "valid_reps", "seed", "status", "reason","ci_method","bootstrap_samples","n"]).to_csv(output_dir/"uncertainty.csv", index=False)
     mean_rows = [{"asset_id": g["asset_id"], "path_id": g["path_id"], **row} for g in result["groups"]
                  for row in g["dependence_uncertainty"]["mean_acf"].values()]

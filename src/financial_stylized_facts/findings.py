@@ -161,6 +161,8 @@ def summarize(group, config, sampled):
     text = f"{len(fitted)} 个连续段拟合可用，{evaluated}/{conditional['total_valid_returns']} 条收益进入调整后的分布比较。"
     if not conditional["total_valid_returns"]:
         text = "没有有效收益，无法比较 GARCH 调整前后的分布。"
+    if len(fitted) < conditional.get("eligible_segments", 0):
+        text += " 合格段拟合不全，以下仅描述已拟合段。" if fitted else " 合格段均未完成拟合。"
     if len(fitted) == 1:
         segment = fitted[0]
         text += (f" 在相同区间，原始超额峰度为 {number(segment['raw_distribution']['excess_kurtosis'])}，"

@@ -35,7 +35,12 @@
 {% set fitted = ct.segments|selectattr("status", "equalto", "computed")|list %}
 {% set ci = ct.uncertainty %}
 {% set checks = a.evidence.criteria %}
-{% if a.notes %}<p class="caption sf7-diagnostic">模型诊断：标准化残差仍存在一定的时间依赖。</p>{% endif %}
+{% if a.scope_note %}<p class="caption">{{ a.scope_note }}
+{% if ct.evaluated_fraction is number %}覆盖率 {{ "%.1f%%"|format(100*ct.evaluated_fraction) }}。{% endif %}
+{% if ct.eligible_fit_status is defined %}共 {{ ct.total_segments }} 段，合格 {{ ct.eligible_segments }} 段，拟合样本 {{ ct.n_fit }} 条。{% endif %}</p>{% endif %}
+{% if ct.eligible_fit_status == 'partial' %}<p>仅展示已拟合段的描述，整体峰度与区间不可用。</p>{% endif %}
+{% if ct.near_unit_segments %}<p class="caption">持续性接近或达到 1。高斯模拟参照不可用，区块区间的覆盖率可能不稳。</p>{% endif %}
+{% if a.evidence.residual_dependence_detected|default(a.notes) %}<p class="caption sf7-diagnostic">模型诊断：标准化残差仍存在一定的时间依赖。</p>{% endif %}
 {% if fitted %}
 {% set models = fitted|map(attribute="mean_model")|unique|list %}
 <p class="caption">均值模型 · {% for mean in models %}{{ model(mean) }}{% if not loop.last %} / {% endif %}{% endfor %}{% if ct.conditional_mean == "auto" %} (Auto){% endif %}</p>
@@ -50,27 +55,28 @@
 <p class="caption">前两项展示 {{ "%g"|format(100*config.confidence_level) }}% Bootstrap 区间。使用多个块长时展示各区间的最外端点。第三项比较峰度点估计。</p>
 {% endif %}
 {% for s in fitted %}{% if s.figure_key is defined %}
-{% if fitted|length > 1 %}<h3>连续段 {{ s.segment }}</h3>{% endif %}
+{% if ct.segments|length > 1 %}<h3>连续段 {{ s.segment }}</h3>{% endif %}
 <img src="{{ g.images[s.figure_key] }}" alt="波动率调整前后收益密度与高斯曲线">
 {% endif %}{% endfor %}
 {% if ct.segments %}
 <details class="sf7-supplement"><summary>补充结果 · 条件厚尾</summary>
 {% for note in a.notes %}<p class="caption">{{ note }}</p>{% endfor %}
 <p>进入同样本比较的收益数 {{ ct.n_evaluated }} / {{ ct.total_valid_returns }}。{% if ct.segments|length > 1 %} 合格连续段 {{ ct.eligible_segments }}，拟合成功 {{ ct.fitted_segments }}。{% endif %}</p>
-{% if ci.block_lengths is defined %}
+{% if ci.reason %}<p class="caption">{{ ci.reason }}</p>{% endif %}
+{% if ci.blocks %}
 <h3>区块 Bootstrap 与重拟合</h3>
 <p class="caption">{{ ci.ci_method|upper }} · {{ ci.reps }} 次 / 块长 · 种子 {{ ci.base_seed }}。每次重拟合 GARCH，Auto 重新按 BIC 选择。</p>
-{% if ci.blocks %}
 <div class="table-wrap"><table><thead><tr><th>块长</th><th>峰度区间</th><th>3σ 尾概率区间</th><th>峰度下降区间</th><th>有效重复</th></tr></thead>
 <tbody>{% for b in ci.blocks %}<tr><td>{{ b.block_length }}</td>{% if b.intervals %}<td>{{ interval(b.intervals[0]) }}</td><td>{{ interval(b.intervals[1], true) }}</td><td>{{ interval(b.intervals[2]) }}</td><td>{{ b.valid_reps }} / {{ ci.reps }}{% for m, count in b.refit_model_counts.items() %}<br><span class="key">{{ model(m) }} · {{ count }}</span>{% endfor %}</td>{% else %}<td colspan="4">{{ b.reason }}</td>{% endif %}</tr>{% endfor %}</tbody></table></div>
 {% endif %}
-{% endif %}
 {% for s in ct.segments %}
 {% if ct.segments|length > 1 %}<h3>连续段 {{ s.segment }}</h3>{% endif %}
+{% if s.n is defined %}<p class="caption">样本 {{ s.n }} 条 · 拟合 {{ s.n_fit if s.status == "computed" else 0 }} 条 · 有效残差 {{ s.n_evaluated|default(0) }} 条</p>{% endif %}
 {% if s.status == "computed" %}
+{% if s.selected_start is defined %}<p class="caption">选用初值 <code>{{ s.selected_start }}</code> · 段内残差超额峰度 {{ s.residual_distribution.excess_kurtosis|number }}</p>{% endif %}
 <p class="caption">{{ s.start }} — {{ s.end }} · {{ s.n_evaluated }} 条收益</p>
 {% if s.parameters is defined %}
-<p>模型参数 · μ {{ s.parameters.mu|number }} · φ {{ s.parameters.phi|number }} · ω {{ s.parameters.omega|number }} · α {{ s.parameters.alpha|number }} · β {{ s.parameters.beta|number }} · α+β {{ s.parameters.persistence|number }}{% if s.flags %} · {{ s.flags|join(', ') }}{% endif %}</p>
+<p>模型参数 · μ {{ s.parameters.mu|number }} · φ {{ s.parameters.phi|number }} · ω {{ s.parameters.omega|number }} · α {{ s.parameters.alpha|number }} · β {{ s.parameters.beta|number }} · α+β {{ "%.12g"|format(s.parameters.persistence) }}{% if s.flags %} · {{ s.flags|join(', ') }}{% endif %}</p>
 <div class="table-wrap"><table><thead><tr><th>候选模型</th><th>拟合样本数</th><th>BIC</th><th>ΔBIC</th></tr></thead><tbody>
 {% for mean, fit in s.mean_selection.candidates.items() %}
 <tr><td>{{ model(mean) }}{% if mean == s.mean_model %} ✓{% endif %}</td><td>{{ fit.n_fit|number }}</td>{% if fit.bic is number %}<td>{{ "%.4f"|format(fit.bic) }}</td><td>{{ "%.4g"|format(fit.bic-s.bic) }}</td>{% else %}<td colspan="2">{{ fit.reason }}</td>{% endif %}</tr>
@@ -86,6 +92,14 @@
 {% endif %}
 {% if s.reference_test is defined %}{{ reference(s.reference_test, false) }}{% endif %}
 {% else %}<p class="caption">{{ s.reason }}</p>{% endif %}
+{% if s.mean_selection is defined %}{% for mean, candidate in s.mean_selection.candidates.items() %}
+{% if candidate.attempts and (candidate.attempts|length > 1 or candidate.status != "computed") %}
+<p class="caption">{{ model(mean) }} · 优化记录</p>
+<div class="table-wrap"><table><thead><tr><th>初值</th><th>优化状态码</th><th>原始 α+β</th><th>有效负对数似然</th></tr></thead>
+<tbody>{% for t in candidate.attempts %}<tr><td>{{ t.start }}{% if t.selected %} ✓{% endif %}</td>
+<td>{{ t.optimizer_status|number }}</td><td>{{ "%.12g"|format(t.optimizer_persistence) if t.optimizer_persistence is number else "—" }}</td>
+<td>{{ "%.10f"|format(t.nll) if t.nll is number else t.reason }}</td></tr>{% endfor %}</tbody></table></div>
+{% endif %}{% endfor %}{% endif %}
 {% endfor %}
 {% if ct.overall_reference is defined %}{{ reference(ct.overall_reference, true) }}{% endif %}
 </details>
