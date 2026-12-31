@@ -72,6 +72,25 @@ table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;p
 {{ fact_guidance(n) }}
 {{ status_badge(a) }} <span class="key">{{ a.evidence_label }}</span>
 <p class="finding">{{ a.summary }}</p>
+{% set sample = g.uncertainty.get('tail_sample') if n == '2' else (g.aggregation.get('trend', {}).get('sample') if n == '4' else none) %}
+{% if sample and sample.excluded_runs %}
+<div class="notice">
+Bootstrap 保留 {{ sample.retained_n }} / {{ sample.original_n }} 条收益，覆盖率 {{ "%.2f"|format(100*sample.coverage) }}%（最低 {{ "%g"|format(100*sample.min_coverage) }}%）。推断排除 {{ sample.excluded_runs }} 个短段，共 {{ sample.excluded_n }} 条收益。描述统计保留全部有效收益。
+{% if not sample.coverage_met %}覆盖率不足，仅报告描述结果。{% endif %}
+</div>
+{% if n == '2' and a.evidence.kurtosis and sample.coverage_met %}
+{% set ks = a.evidence.kurtosis.intervals %}{% set ts = a.evidence.tail.intervals %}
+{% if ks and ks[0].estimate is number %}
+<div class="table-wrap"><table><thead><tr>
+<th>块长</th><th>推断样本估计值</th><th>{{ "%g"|format(100*config.confidence_level) }}% 区间</th>
+</tr></thead><tbody>
+{% for series in [ks, ts] %}{% set tail = loop.last %}{% set mult = 100 if tail else 1 %}{% set unit = '%' if tail else '' %}
+{% for row in series if row.estimate is number %}<tr><td>{{ row.block_length }}</td>
+<td>{% if tail %}P(|Z| &gt; 3){% else %}超额峰度{% endif %} {{ (mult * row.estimate)|number }}{{ unit }}</td>
+<td>{% if row.status == 'computed' %}[{{ (mult * row.lower)|number }}, {{ (mult * row.upper)|number }}]{{ unit }}{% else %}—{% endif %}</td></tr>{% endfor %}
+{% endfor %}</tbody></table></div>
+{% endif %}{% endif %}
+{% endif %}
 {% if a.stability_summary %}<p class="caption">{{ a.stability_summary }}</p>{% endif %}
 {% if a.classical_alignment_label is defined %}<p><strong>{{ a.classical_alignment_label }}</strong></p>{% endif %}
 {% if a.metrics and n != "7" %}<div class="metrics">{% for m in a.metrics %}<div class="metric"><small>{{ m.label }}</small><div class="value">{{ m.value|number }}<small>{{ m.unit }}</small></div>{% if m.lower is defined %}<small>{% if m.lower is not none %}{{ "%g"|format(100*config.confidence_level) }}% {% if m.ci_method is defined %}{{ m.ci_method }} {% endif %}区间 [{{ m.lower|number }}, {{ m.upper|number }}]{% else %}{{ "区间不可用" if n=="10" else "整体区间不可用" }}{% endif %}</small>{% endif %}</div>{% endfor %}</div>{% endif %}

@@ -89,6 +89,8 @@ def main(argv=None):
     analyze.add_argument("--lag-adjustment", choices=["holm","bonferroni"], default="holm")
     analyze.add_argument("--bootstrap-reps", type=int, default=399, help="Block replicates; zero disables bootstrap intervals")
     analyze.add_argument("--bootstrap-block-lengths", type=int, nargs="+", default=[10, 20, 40], help="Block lengths for sensitivity analysis in observations")
+    analyze.add_argument("--bootstrap-min-coverage", type=float, default=AnalysisConfig.bootstrap_min_coverage,
+                         help="Minimum fraction of valid returns retained for SF2 and SF4 intervals (default 0.95)")
     analyze.add_argument("--bootstrap-seed", type=int, default=20261103)
     analyze.add_argument("--bootstrap-max-work", type=int, help="Optional work limit for block resampling")
     analyze.add_argument("--dependence-inference", choices=["hac", "off"], default="hac", help="Enable temporal inference; select its method with --ci-method")

@@ -29,6 +29,8 @@ def block_evidence(group, config, metric, reference=0.):
     for length in lengths:
         block = blocks.get(length, {})
         row = next((r for r in block.get("intervals", []) if r["metric"] == metric), {})
+        if not row and block.get("other_metrics_reason"):
+            row = dict(status="insufficient_data", reason=block["other_metrics_reason"])
         if not row and group["uncertainty"].get("reason"):
             row = {"status":block.get("status",group["uncertainty"].get("status")),
                    "reason":block.get("reason") or group["uncertainty"]["reason"]}
@@ -190,7 +192,13 @@ def assess(group, config):
         bk = block_evidence(group, config, "excess_kurtosis")
         bt = block_evidence(group, config, "tail_probability_3sigma", NORMAL_TAIL_3)
         point = k > 0 and tail > NORMAL_TAIL_3
-        supported = point and bk["positive"] and bt["positive"]
+        sample = group["uncertainty"].get("tail_sample")
+        matched_point = point
+        if sample and sample["excluded_n"]:
+            matched_point = (sample["coverage_met"] and bk["complete"] and bt["complete"]
+                             and bk["intervals"][0]["estimate"] > 0
+                             and bt["intervals"][0]["estimate"] > NORMAL_TAIL_3)
+        supported = point and matched_point and bk["positive"] and bt["positive"]
         concentration = group["findings"]["extreme_concentration"]
         notes = []
         if (concentration.get("fourth_moment_share") or 0) >= .5:
@@ -205,7 +213,7 @@ def assess(group, config):
             c, label, text = "not_detected", "未见厚尾迹象", "本样本的超额峰度和 3σ 尾概率均未高于高斯基准。"
         add(2, c, label, text, [metric("超额峰度", k), metric("超过 3σ", 100*tail, "%"),
                                metric("尾部观测数", d["tail_counts"]["3"]["count"])],
-            level="interval" if supported else "descriptive", evidence={"kurtosis": bk, "tail": bt}, notes=notes)
+            level="interval" if supported else "descriptive", evidence={"kurtosis": bk, "tail": bt, "sample": sample}, notes=notes)
 
     asym = group["asymmetry"]
     scales = asym.get("scales", [])
@@ -250,7 +258,8 @@ def assess(group, config):
         distance = [abs(row["excess_kurtosis"]) for row in scales]
         slope = float(slope_weights([row["factor"] for row in scales]) @ distance)
         computed = trend["status"] == "computed"
-        supported = computed and slope < 0 and trend["upper"] < 0
+        matched_slope = trend.get("estimate", slope)
+        supported = computed and slope < 0 and matched_slope < 0 and trend["upper"] < 0
         closer = slope < 0
         monotonic = all(b <= a for a,b in zip(distance, distance[1:]))
         text = f"从 {lag_label(config, factor=first['factor'])} 到 {lag_label(config, factor=last['factor'])}，"
@@ -259,7 +268,7 @@ def assess(group, config):
         if len(scales) < len(configured_scales):
             text += " 全配置范围样本不足；以上仅为可评估的连续尺度范围。"
         if computed:
-            text += (f" β={slope:.3g}，{trend['confidence_level']:.1%} {trend['method'].upper()} 区间"
+            text += (f" β={matched_slope:.3g}，{trend['confidence_level']:.1%} {trend['method'].upper()} 区间"
                      f" [{trend['lower']:.3g}, {trend['upper']:.3g}]。")
         else:
             text += f" β={slope:.3g}，区间不可用（{trend['reason']}）。"

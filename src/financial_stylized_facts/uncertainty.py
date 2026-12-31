@@ -35,6 +35,18 @@ def marginal_block_lengths(config, n):
     return list(config.bootstrap_block_lengths)
 
 
+def bootstrap_sample(lengths, block, threshold):
+    """Choose runs by length alone, before observing any bootstrap estimates."""
+    total = sum(lengths)
+    excluded = [n for n in lengths if n < 2 * block]
+    kept = total - sum(excluded)
+    coverage = kept / total if total else 0.
+    return dict(original_n=total, retained_n=kept, excluded_n=total-kept,
+                excluded_runs=len(excluded), min_run_length=2*block,
+                coverage=coverage, min_coverage=threshold,
+                coverage_met=bool(kept and coverage >= threshold))
+
+
 def marginal_block_reason(lengths, block):
     if min(lengths) < 2*block or sum(lengths) < 20*block:
         return "至少一连续段不足两个块，或全路径不足二十个块；未删除短段凑样本"
@@ -117,6 +129,27 @@ def percentile_rows(draws, estimates, names=NAMES, level=.95):
     return rows
 
 
+def _filtered_tail_intervals(segments, sample, length, method, config, seed):
+    """Only SF2 uses the common retained sample. Other metrics keep their original scope."""
+    n = sample["retained_n"]
+    names = ("excess_kurtosis", "tail_probability_3sigma")
+    reason = None
+    if not sample["coverage_met"]:
+        reason = "短段筛选后的收益覆盖率不足"
+    elif n < 200 or n < 20 * length:
+        reason = "筛选后有效收益不足 200 条或不足二十个块"
+    if reason:
+        return [dict(metric=name, n=n, status="insufficient_data", reason=reason, estimate=None,
+                     lower=None, upper=None, valid_reps=0, bootstrap_se=None) for name in names]
+    estimates = marginal_tail_statistics(np.concatenate(segments))
+    rng = np.random.default_rng(seed)
+    draws = np.empty((config.ci_reps, 2))
+    for b in range(config.ci_reps):
+        x = np.concatenate([s[block_indices(len(s), length, rng, method)] for s in segments])
+        draws[b] = marginal_tail_statistics(x)
+    return [dict(row, n=n) for row in percentile_rows(draws, estimates, names, config.confidence_level)]
+
+
 def uncertainty_diagnostics(sampled, config, seed_key=""):
     """Resample each contiguous segment independently, holding segment sizes fixed."""
     result = {"status": "disabled", "reason": "本次关闭重采样区间", "method": "stratified_circular_block_percentile",
@@ -143,6 +176,9 @@ def uncertainty_diagnostics(sampled, config, seed_key=""):
         return result
     lengths = marginal_block_lengths(config, n)
     result["block_lengths"] = list(lengths)
+    sample = bootstrap_sample(result["segment_lengths"], max(lengths), config.bootstrap_min_coverage)
+    result["tail_sample"] = sample
+    tail_segments = [s for s in segments if len(s) >= sample["min_run_length"]]
     work = n*config.ci_reps*len(lengths)
     result["estimated_work"] = work
     if work > config.limit("bootstrap_max_work"):
@@ -163,11 +199,23 @@ def uncertainty_diagnostics(sampled, config, seed_key=""):
     for block_length in lengths:
         row = {"block_length": block_length, "status": "insufficient_data", "reason": None, "intervals": []}
         row["reason"] = marginal_block_reason(result["segment_lengths"], block_length)
+        # Reuse the full-sample draws when no short runs are present.
+        seed = block_seed(config, seed_key, block_length)
+        if sample["excluded_n"]:
+            row["seed"] = seed
+            row["intervals"] = _filtered_tail_intervals(
+                tail_segments, sample, block_length, method, config, seed)
         if row["reason"]:
+            if row["intervals"]:
+                # SF2-only success must not imply a computed paired-volume or skewness interval.
+                row["other_metrics_reason"] = row["reason"]
+            if any(v["status"] == "computed" for v in row["intervals"]):
+                row.update(status="computed", reason=None, scope="sf2_only")
+            elif row["intervals"] and row["intervals"][0]["reason"]:
+                row["reason"] = row["intervals"][0]["reason"]
             result["blocks"].append(row)
             continue
         # Independent keyed streams make adding paths or block choices order-invariant.
-        seed = block_seed(config, seed_key, block_length)
         row["seed"] = seed
         rng = np.random.default_rng(seed)
         draws = np.empty((config.ci_reps, len(NAMES)))
@@ -187,8 +235,11 @@ def uncertainty_diagnostics(sampled, config, seed_key=""):
                     v = np.concatenate([v[ix] for (r,v),ix in zip(volume_runs,indices)])
                     draws[b,6:9] = marginal_statistics(x,v,config.min_pairs)[6:9]
         columns = list(range(len(NAMES))) if volumes is not None else [0,1,2,3,4,5,9]
-        row["intervals"] = percentile_rows(draws[:, columns], estimates[columns], [NAMES[i] for i in columns], config.confidence_level)
-        for interval in row["intervals"]:
+        if sample["excluded_n"]:
+            columns = [i for i in columns if NAMES[i] not in ("excess_kurtosis", "tail_probability_3sigma")]
+        others = percentile_rows(draws[:, columns], estimates[columns], [NAMES[i] for i in columns], config.confidence_level)
+        row["intervals"].extend(others)
+        for interval in others:
             is_volume = interval["metric"].startswith("volume_")
             interval["n"] = sum(np.isfinite(v).sum().item() for v in volumes) if is_volume else n
             if is_volume and split_volume and not np.isfinite(draws[:,6:9]).any():

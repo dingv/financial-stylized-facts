@@ -965,7 +965,9 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
                                          "confidence_level":config.confidence_level,"n":marginal["n"],
                                          "block_length":block["block_length"],"status":block["status"],"reason":block["reason"]})
             for row in block["intervals"]:
-                uncertainty_rows.append({"asset_id": asset, "path_id": path, "block_length": block["block_length"],
+                tail_sample = (marginal.get("tail_sample", {}) if row["metric"] in
+                               ("excess_kurtosis", "tail_probability_3sigma") else {})
+                uncertainty_rows.append({**tail_sample, "asset_id": asset, "path_id": path, "block_length": block["block_length"],
                                          "confidence_level": diagnostics["uncertainty"]["confidence_level"],
                                          "seed": block["seed"], "ci_method": diagnostics["uncertainty"]["ci_method"],
                                          "bootstrap_samples":config.ci_reps,"n":diagnostics["uncertainty"]["n"], **row})
@@ -1076,7 +1078,8 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
         "bootstrap_samples","seed_entropy","n"]).to_csv(output_dir/"scale_intervals.csv", index=False)
     pd.DataFrame(skewness_rows).to_csv(output_dir / "skewness_scales.csv", index=False)
     trend_rows = [{"asset_id": g["asset_id"], "path_id": g["path_id"], **{
-        k: json.dumps(v) if isinstance(v, list) else v for k,v in g["aggregation"]["trend"].items()}}
+        k: json.dumps(v) if isinstance(v, list) else v for k,v in g["aggregation"]["trend"].items() if k != "sample"},
+        **g["aggregation"]["trend"].get("sample", {})}
         for g in result["groups"]]
     pd.DataFrame(trend_rows).to_csv(output_dir / "aggregation_trend.csv", index=False)
     pd.DataFrame(scale_rows).to_csv(output_dir / "scales.csv", index=False)
@@ -1093,7 +1096,9 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
         "mu", "phi", "omega", "alpha", "beta", "persistence"
     ]).to_csv(output_dir/"conditional_attempts.csv", index=False)
     pd.DataFrame(conditional_summaries).to_csv(output_dir/"conditional_summary.csv", index=False)
-    pd.DataFrame(uncertainty_rows, columns=["asset_id", "path_id", "block_length", "metric", "estimate", "lower", "upper", "bootstrap_se", "confidence_level", "valid_reps", "seed", "status", "reason","ci_method","bootstrap_samples","n"]).to_csv(output_dir/"uncertainty.csv", index=False)
+    pd.DataFrame(uncertainty_rows, columns=["asset_id", "path_id", "block_length", "metric", "estimate", "lower", "upper", "bootstrap_se", "confidence_level", "valid_reps", "seed", "status", "reason","ci_method","bootstrap_samples","n",
+        "original_n", "retained_n", "excluded_n", "excluded_runs", "min_run_length",
+        "coverage", "min_coverage", "coverage_met"]).to_csv(output_dir/"uncertainty.csv", index=False)
     mean_rows = [{"asset_id": g["asset_id"], "path_id": g["path_id"], **row} for g in result["groups"]
                  for row in g["dependence_uncertainty"]["mean_acf"].values()]
     pd.DataFrame(mean_rows).to_csv(output_dir/"mean_acf.csv", index=False)

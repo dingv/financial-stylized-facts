@@ -142,6 +142,8 @@ def contemporaneous_intervals(config, marginal, lagged, *, sampled=None, seed_ke
     intervals = {}
     for name in ("pearson", "spearman"):
         row = next((r for r in block.get("intervals", []) if r["metric"] == "volume_abs_"+name), {})
+        if not row and block.get("other_metrics_reason"):
+            row = dict(status="insufficient_data", reason=block["other_metrics_reason"])
         intervals[name] = dict(lower=None, upper=None, status=block.get("status") or bootstrap.get("status") or "not_computable",
                                reason=block.get("reason") or bootstrap.get("reason") or "未保存所选块长的区间")
         intervals[name].update(row, ci_method=method, confidence_level=config.confidence_level,

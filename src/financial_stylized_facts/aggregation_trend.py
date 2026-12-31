@@ -2,9 +2,9 @@
 import numpy as np
 from scipy.stats import kurtosis
 
-from .diagnostics import effective_scales
+from .diagnostics import effective_scales, scale_diagnostics
 from .intermittency import seed_for
-from .uncertainty import block_indices
+from .uncertainty import block_indices, bootstrap_sample
 
 
 def slope_weights(factors):
@@ -106,9 +106,30 @@ def trend_inference(segments, scale_rows, config, key=""):
     if length < factors[-1]:
         result.update(reason="指定块长短于最大有效聚合尺度")
         return result
-    if not lengths or min(lengths) < 2*length or n < 20*length:
+    sample = bootstrap_sample(lengths, length, config.bootstrap_min_coverage)
+    result["sample"] = sample
+    if not sample["coverage_met"]:
+        result.update(reason="短段筛选后的收益覆盖率不足")
+        return result
+    if sample["retained_n"] < 20*length:
         result.update(reason="连续段不足两个完整块或全样本不足二十个块")
         return result
+    if sample["excluded_n"]:
+        # Leave holes in the original grid. Never shift the phase of an aggregate.
+        masked = [np.full(len(x), np.nan) for x in segments]
+        runs = [(i,a,b) for i,a,b in runs if b-a >= 2*length]
+        for i,a,b in runs:
+            masked[i][a:b] = segments[i][a:b]
+        segments = masked
+        retained = scale_diagnostics(segments, factors)["scales"]
+        if len(list(effective_scales(retained))) != len(factors):
+            result.update(reason="筛选后原有聚合尺度的有效收益不足")
+            return result
+        result.update(full_estimate=result["estimate"], full_counts=counts,
+                      n=sample["retained_n"], original_run_lengths=lengths,
+                      run_lengths=[b-a for _,a,b in runs],
+                      counts=[r["n"] for r in retained],
+                      estimate=float(slope_weights(factors) @ np.abs([r["excess_kurtosis"] for r in retained])))
     scale = max(np.abs(segments[i][a:b]).max() for i,a,b in runs) or 1.
     segments = [x/scale for x in segments]
     draws = np.fromiter(_slope_draws(segments,runs,factors,length,method,reps,

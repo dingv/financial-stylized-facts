@@ -1,5 +1,12 @@
 {
   "# 条收益": "# returns",
+  "筛选后有效收益不足 # 条或不足二十个块": "Fewer than # returns or twenty blocks remain after filtering",
+  "#% 区间": "#% interval",
+  "推断样本估计值": "Retained estimate",
+  "覆盖率不足，仅报告描述结果。": "Coverage below threshold. Descriptive results only.",
+  "Bootstrap 保留 # / # 条收益，覆盖率 #%（最低 #%）。推断排除 # 个短段，共 # 条收益。描述统计保留全部有效收益。": "Bootstrap retained # of # returns (#%, minimum #%). Excluded # short runs (# returns) from inference only.",
+  "短段筛选后的收益覆盖率不足": "insufficient return coverage after filtering short runs",
+  "筛选后原有聚合尺度的有效收益不足": "insufficient returns at the original aggregation scales after filtering",
   "### — ### · 同范围 # 条收益": "### — ### · # returns over the same period",
   "#% CBB 区间 [#, #]": "#% CBB interval [#, #]",
   "#% HAC 区间 [#, #]": "#% HAC interval [#, #]",

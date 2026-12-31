@@ -76,6 +76,7 @@ class AnalysisConfig:
     sf1_weak_threshold: float = .05
     sf1_clear_threshold: float = .10
     conditional_mean: str = "constant"
+    bootstrap_min_coverage: float = .95
 
     @property
     def include_hac_sensitivity(self):
@@ -195,6 +196,9 @@ class AnalysisConfig:
             raise ValueError("bootstrap_reps 为 0（关闭）或 200–10000")
         if self.bootstrap_seed < 0:
             raise ValueError("bootstrap_seed 不能为负，bootstrap_max_work 必须为正")
+        coverage = self.bootstrap_min_coverage
+        if not isinstance(coverage, Real) or isinstance(coverage, bool) or not 0 <= coverage <= 1:
+            raise ValueError("bootstrap_min_coverage must be a fraction in [0, 1]")
         blocks = self.bootstrap_block_lengths
         if not blocks or len(blocks) > 6 or any(isinstance(x, bool) or not isinstance(x, Integral) or x < 2 or x > 10000 for x in blocks):
             raise ValueError("bootstrap_block_lengths 需为 2–10000 的整数，最多 6 项")
