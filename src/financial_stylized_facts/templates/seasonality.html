@@ -1,0 +1,22 @@
+{% set s = g.conditional_tails.seasonality %}
+{% set en = lang == 'en' %}
+<h4>{{ 'Daily scaling' if en else '逐日标准化' }}{% if s.method == 'daily_then_slot' %} + {{ 'intraday profile' if en else '日内时段调整' }}{% endif %} · {{ s.timezone }} {{ s.day_start }}</h4>
+<p>{{ 'Valid days' if en else '有效日数' }} {{ s.valid_days }} · {{ 'Coverage' if en else '覆盖' }} {{ s.n_evaluated }}/{{ s.total_valid_returns }}
+{% if s.min_slot_days %} · {{ 'Minimum days per slot' if en else '每时段最少天数' }} {{ s.min_slot_days }}{% endif %}</p>
+{% if s.short_profile %}<p><strong>{{ 'Short in-sample profile. Tail estimates can be biased downward.' if en else '部分时段不足 20 天，样本内估计可能压低尾部。' }}</strong></p>{% endif %}
+{% for scope in ['comparison','matched'] if scope in s %}
+{% set d = s[scope] %}
+<p>{{ ('Shared GARCH coverage' if en else '与 GARCH 共同覆盖') if scope == 'matched' else ('In-sample description' if en else '样本内描述') }} · n = {{ d.n }} · {{ 'Adjacent pairs' if en else '相邻对数' }} {{ d.lag1_pairs }}</p>
+{% if d.rows %}
+<table><thead><tr><th>{{ 'Series' if en else '序列' }}</th><th>{{ 'Excess kurtosis' if en else '超额峰度' }}</th><th>P(|Z| &gt; 3)</th><th>{{ 'Kurtosis drop' if en else '峰度下降量' }}</th><th>ACF₁(|r|)</th></tr></thead><tbody>
+{% for row in d.rows %}<tr><td>{{ {'raw':'Raw' if en else '原始收益','garch':'GARCH','seasonality':'Seasonality' if en else '日内标准化'}[row.series] }}</td>
+<td>{{ "%.3f"|format(row.excess_kurtosis) }}</td><td>{{ "%.3f"|format(100*row.tail_probability_3sigma) }}%</td>
+{% for v in [row.kurtosis_reduction,row.abs_return_acf1] %}<td>{{ "%.3f"|format(v) if v is not none else '—' }}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table>
+{% else %}<p>{{ 'Unavailable' if en else '无法计算' }} · {% set reason = s.reason or d.reason %}
+{{ {'no_variable_day':'No day with positive variance' if en else '没有日内方差为正的交易日',
+'no_repeated_nonzero_slot':'No nonzero slot with at least two days' if en else '没有至少覆盖两天且尺度非零的时段',
+'constant_distribution':'Constant series' if en else '序列为常数',
+'too_few_returns':'Fewer than four shared returns' if en else '共同有效收益不足四条'}[reason] }}</p>{% endif %}
+{% endfor %}
+<p class="caption">{{ 'Within-day adjacent pairs only. Descriptive statistics without GARCH inference.' if en else '仅使用日内连续观测计算绝对收益自相关。本表只作描述，不沿用 GARCH 推断。' }}</p>

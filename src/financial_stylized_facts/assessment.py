@@ -8,12 +8,12 @@ from scipy.stats import norm
 from .inference import holm_family, mean_acf_point, leverage_mean_points
 
 
-from .aggregation_trend import slope_weights
+from .aggregation_trend import describe_trend
 from .diagnostics import effective_scales
 from .findings import at_lag, lag_label, number
 from .statistics import absolute_acf_summary
 
-RULE_VERSION = "9"
+RULE_VERSION = "10"
 NORMAL_TAIL_3 = erfc(3 / sqrt(2))
 FACT_NAMES = ["收益线性相关较弱", "厚尾", "涨跌不对称", "聚合高斯化", "间歇性", "波动聚集",
               "条件厚尾", "波动相关缓慢衰减", "杠杆效应", "成交量与波动相关", "时间尺度不对称"]
@@ -218,8 +218,11 @@ def assess(group, config):
     asym = group["asymmetry"]
     scales = asym.get("scales", [])
     valid = [s for s in scales if s["status"] == "computed"]
-    neg = [s["factor"] for s in valid if s["upper"] < 0]
-    pos = [s["factor"] for s in valid if s["lower"] > 0]
+    # A retained-sample interval cannot reverse the full-sample direction.
+    conflict = [s["factor"] for s in valid if s.get("excluded_n") and (
+        (s["upper"] < 0 and s["estimate"] >= 0) or (s["lower"] > 0 and s["estimate"] <= 0))]
+    neg = [s["factor"] for s in valid if s["upper"] < 0 and s["factor"] not in conflict]
+    pos = [s["factor"] for s in valid if s["lower"] > 0 and s["factor"] not in conflict]
     if neg and pos:
         label, direction, alignment, conclusion = "偏度方向随尺度变化", "mixed", "mixed", "mixed"
     elif neg:
@@ -234,7 +237,9 @@ def assess(group, config):
                (("区间支持左偏", neg), ("区间支持右偏", pos)) if factors]
     text = "；".join(details) + "。" if details else (
         "可计算的逐尺度区间均包含零。" if valid else "缺少有效的普通偏度区间，仅保留可计算的点估计。")
-    evidence = {"negative_scales": neg, "positive_scales": pos, "interval_scales": [s["factor"] for s in valid],
+    if conflict:
+        text = (text + " " if details else "") + "部分尺度的区间方向与全样本偏度不一致，未计入方向证据。"
+    evidence = {"conflicting_scales": conflict, "negative_scales": neg, "positive_scales": pos, "interval_scales": [s["factor"] for s in valid],
                 "quantile": quantile_skew_evidence(group, config),
                 "inference_status": "unavailable" if not valid else "computed" if len(valid)==len(scales) else "partial"}
     if asym.get("quantile_skewness_reason"):
@@ -242,7 +247,7 @@ def assess(group, config):
     add(3, conclusion, label, text, [metric("普通偏度", asym["skewness"]), metric("分位数偏度", asym["quantile_skewness"])],
         level="interval" if valid else "descriptive", evidence=evidence)
     row3 = rows["3"]
-    row3["rule_id"] = "sf3.multiscale-skew.v1"
+    row3["rule_id"] = "sf3.multiscale-skew.v2"
     _directional_result(row3, "supported" if neg or pos else "not_detected" if valid else "unavailable",
                         direction, alignment, "multiscale_ordinary_skewness")
     if alignment == "mixed":
@@ -255,32 +260,45 @@ def assess(group, config):
         unavailable(4, "从最短尺度起，至少需要两个连续配置尺度各有 100 条可计算收益。")
     else:
         first, last = scales[0], scales[-1]
-        distance = [abs(row["excess_kurtosis"]) for row in scales]
-        slope = float(slope_weights([row["factor"] for row in scales]) @ distance)
+        direction = describe_trend(scales)
+        slope = direction["absolute_slope"]
         computed = trend["status"] == "computed"
         matched_slope = trend.get("estimate", slope)
-        supported = computed and slope < 0 and matched_slope < 0 and trend["upper"] < 0
-        closer = slope < 0
-        monotonic = all(b <= a for a,b in zip(distance, distance[1:]))
+        closer = direction["descriptive_trend"]
+        # The interval targets the absolute slope, not the signed decline or normality.
+        interval_support = computed and matched_slope < 0 and trend["upper"] < 0
+        supported = bool(closer and slope < 0 and interval_support and trend.get("inference_trend", closer))
+        monotonic = direction["monotonic"]
         text = f"从 {lag_label(config, factor=first['factor'])} 到 {lag_label(config, factor=last['factor'])}，"
-        text += "原始收益超额峰度整体趋近 0" if closer else "原始收益超额峰度未呈现整体趋近 0 的趋势"
-        text += "；中间尺度存在反复。" if closer and not monotonic else "。"
+        if closer:
+            text += "超额峰度整体下降，末档更接近零。"
+        elif not direction["positive_start"]:
+            text += "起始超额峰度非正，未观察到从正峰度向零回落。"
+        elif not direction["kurtosis_declining"]:
+            text += "超额峰度未呈整体下降趋势。"
+        else:
+            text += "超额峰度总体下降，但末档并未更接近零。"
         if len(scales) < len(configured_scales):
             text += " 全配置范围样本不足；以上仅为可评估的连续尺度范围。"
+        text += " 以下区间针对绝对超额峰度斜率。" if computed else " β 为绝对超额峰度斜率。"
         if computed:
             text += (f" β={matched_slope:.3g}，{trend['confidence_level']:.1%} {trend['method'].upper()} 区间"
                      f" [{trend['lower']:.3g}, {trend['upper']:.3g}]。")
         else:
             text += f" β={slope:.3g}，区间不可用（{trend['reason']}）。"
+        if computed and trend.get("inference_trend", closer) != closer:
+            text += " 筛选前后趋势不一致。"
         conclusion, label = ("supported", "聚合高斯化有统计支持") if supported else (
             ("indicative", "有聚合高斯化迹象") if closer else ("not_detected", "未观察到聚合高斯化趋势"))
         add(4, conclusion, label, text,
             [metric("最短尺度超额峰度", first["excess_kurtosis"]), metric("最长尺度超额峰度", last["excess_kurtosis"])],
-            level="interval" if computed else "descriptive",
-            evidence={"trend": trend, "absolute_kurtosis_log_scale_slope": slope, "monotonic": monotonic, "scales": scales, "configured_scales": configured_scales,
+            level="interval" if supported else "descriptive",
+            evidence={"trend": trend, "direction": direction,
+                      "absolute_slope_supported": interval_support if computed else None,
+                      "statistical_support": supported if computed else None, "absolute_kurtosis_log_scale_slope": slope, "monotonic": monotonic, "scales": scales, "configured_scales": configured_scales,
                       "partial_scope": len(scales) < len(configured_scales), "minimum_returns_per_scale": 100})
 
-    rows["4"].update(rule_id="sf4.v8", inference_status=trend["status"], inference_reason=trend["reason"])
+    rows["4"].update(rule_id="sf4.v9", inference_status=trend["status"], inference_reason=trend["reason"])
 
     it = group["intermittency"]
     fi = it.get('inference', {})
@@ -329,80 +347,96 @@ def assess(group, config):
     rows["6"].update(rule_id="sf6.mean-acf.v1", inference_status=main["status"], inference_reason=main["reason"])
 
     ct = group["conditional_tails"]
-    ci = ct.get("uncertainty")
-    if not isinstance(ci, dict):
-        ci = {"blocks": []}
-    # Older archives placed partial-sample point estimates in estimates.
-    incomplete = ct.get("fitted_segments", 0) < ct.get("eligible_segments", 0)
-    estimates = {} if incomplete else ci.get("estimates", {})
-    kurtosis = block_evidence({"uncertainty": ci}, config, "excess_kurtosis")
-    tail = block_evidence({"uncertainty": ci}, config, "tail_probability_3sigma", NORMAL_TAIL_3)
-    reduction = estimates.get("kurtosis_reduction")
-    criteria = {"kurtosis": kurtosis, "tail": tail, "reduction": {
-        "estimate": reduction, "passed": None if reduction is None else reduction > 0}}
-    for check in (kurtosis, tail):
-        check["passed"] = check["positive"] if check["complete"] else None
-        intervals = check["intervals"]
-        check["range"] = ([min(row["lower"] for row in intervals), max(row["upper"] for row in intervals)]
-                          if check["complete"] else None)
-
-    disabled = ct["status"] == "disabled"
-    reason = ci.get("reason") or ct.get("reason")
-    level = "interval"
-    if disabled:
-        conclusion, label, level = "disabled", "未启用", "unavailable"
-        summary = ct["reason"]
-    elif kurtosis["passed"] is None or tail["passed"] is None or reduction is None:
-        conclusion, label, level = "insufficient_data", "数据不足或评估不可用", "unavailable"
-        summary = reason or "主判据所需的统计量或区间不可用。"
-    elif kurtosis["passed"] and tail["passed"] and reduction > 0:
-        conclusion, label = "supported", "条件厚尾有统计支持"
-        summary = "调整后的两项厚尾指标均获区间支持，且同一批收益的超额峰度下降。"
-    elif kurtosis["passed"] or tail["passed"]:
-        conclusion, label = "indicative", "有条件厚尾迹象"
-        summary = ("调整后的两项厚尾指标均获区间支持，但同一批收益的超额峰度没有下降。"
-                   if kurtosis["passed"] and tail["passed"] else "调整后的两项厚尾指标中，只有一项获区间支持。")
+    if ct.get("model") == "seasonality":
+        comparison = ct["seasonality"]["comparison"]["rows"]
+        estimates = {}
+        if comparison:
+            raw, adjusted = comparison
+            estimates = {k: adjusted[k] for k in ("excess_kurtosis", "tail_probability_3sigma", "kurtosis_reduction")}
+            estimates.update({"raw_"+k: raw[k] for k in ("excess_kurtosis", "tail_probability_3sigma")})
+        add(7, "descriptive" if comparison else "insufficient_data",
+            "描述性结果" if comparison else "无法评估", "日内标准化仅作样本内描述。",
+            level="descriptive" if comparison else "unavailable",
+            evidence=dict(sample={k: ct[k] for k in ("n_evaluated", "total_valid_returns")},
+                          estimates=estimates, reference_status="not_applicable", reference_formal_support=None,
+                          reference_reason=ct["reason"], diagnostic_status="descriptive"))
+        rows["7"].update(rule_id="sf7.seasonality.v1", inference_status="not_applicable",
+                         inference_reason=ct["reason"] or "descriptive_only")
     else:
-        conclusion, label = "not_detected", "条件厚尾证据不足"
-        summary = "调整后的两项厚尾指标均未达到区间支持标准。"
-    fitted = [row for row in ct["segments"] if row["status"] == "computed"]
-    ref = ct.get("overall_reference") or (fitted[0].get("reference_test", {}) if fitted else {})
-    # A failed segment diagnostic still matters for interpretation when an overall
-    # reference cannot be constructed.
-    caution = ref.get("diagnostic_status") == "failed" or any(
-        row.get("reference_test", {}).get("diagnostic_status") == "failed" for row in fitted)
-    notes = ["GARCH 调整后仍有未解释的时间依赖，对创新项厚尾的归因需谨慎。"] if caution else []
-    if ct.get("near_unit_segments"):
-        notes.append("持续性接近或达到 1。区块区间的覆盖率可能不稳，不能据此将厚尾归因于创新项。")
-    sample = {key: ct.get(key) for key in (
-        "eligible_fit_status", "total_segments", "eligible_segments", "attempted_segments", "fitted_segments",
-        "total_valid_returns", "eligible_points", "attempted_points", "n_fit", "n_evaluated", "evaluated_fraction",
-        "near_unit_segments", "unit_boundary_segments")}
-    sample["estimate_scope"] = ci.get("estimate_scope", "none" if not fitted else
-                                      "fitted_subset_only" if incomplete else "all_eligible")
-    metrics = []
-    for name, key, factor, unit, check in (
-        ("调整后超额峰度", "excess_kurtosis", 1, "", kurtosis),
-        ("调整后 3σ 尾概率", "tail_probability_3sigma", 100, "%", tail),
-        ("超额峰度下降量", "kurtosis_reduction", 1, "", {}),
-    ):
-        value = estimates.get(key)
-        if value is not None:
-            row = metric(name, value*factor, unit)
-            if check.get("range") is not None:
-                row.update(lower=check["range"][0]*factor, upper=check["range"][1]*factor)
-            metrics.append(row)
-    add(7, conclusion, label, summary, metrics, level=level, notes=notes,
-        evidence={"criteria": criteria, "estimates": estimates, "n_evaluated": ct["n_evaluated"],
-                  "sample": sample, "reference_status": ref.get("status", "unavailable"),
-                  "reference_formal_support": ref.get("formal_support"), "reference_reason": ref.get("reason"),
-                  "diagnostic_status": ref.get("diagnostic_status", "unavailable"),
-                  "residual_dependence_detected": (True if caution else False if ref.get("diagnostic_status") == "passed" else None)})
-    if ct.get("eligible_segments") and ct.get("total_valid_returns"):
-        rows["7"]["scope_note"] = (f"合格段拟合 {ct['fitted_segments']}/{ct['eligible_segments']}，"
-                                   f"残差覆盖 {ct['n_evaluated']}/{ct['total_valid_returns']}。")
-    rows["7"].update(inference_status=ci.get("status", "unavailable"),
-                     inference_reason=reason, computation_status=ct["status"])
+        ci = ct.get("uncertainty")
+        if not isinstance(ci, dict):
+            ci = {"blocks": []}
+        # Older archives placed partial-sample point estimates in estimates.
+        incomplete = ct.get("fitted_segments", 0) < ct.get("eligible_segments", 0)
+        estimates = {} if incomplete else ci.get("estimates", {})
+        kurtosis = block_evidence({"uncertainty": ci}, config, "excess_kurtosis")
+        tail = block_evidence({"uncertainty": ci}, config, "tail_probability_3sigma", NORMAL_TAIL_3)
+        reduction = estimates.get("kurtosis_reduction")
+        criteria = {"kurtosis": kurtosis, "tail": tail, "reduction": {
+            "estimate": reduction, "passed": None if reduction is None else reduction > 0}}
+        for check in (kurtosis, tail):
+            check["passed"] = check["positive"] if check["complete"] else None
+            intervals = check["intervals"]
+            check["range"] = ([min(row["lower"] for row in intervals), max(row["upper"] for row in intervals)]
+                              if check["complete"] else None)
+
+        disabled = ct["status"] == "disabled"
+        reason = ci.get("reason") or ct.get("reason")
+        level = "interval"
+        if disabled:
+            conclusion, label, level = "disabled", "未启用", "unavailable"
+            summary = ct["reason"]
+        elif kurtosis["passed"] is None or tail["passed"] is None or reduction is None:
+            conclusion, label, level = "insufficient_data", "数据不足或评估不可用", "unavailable"
+            summary = reason or "主判据所需的统计量或区间不可用。"
+        elif kurtosis["passed"] and tail["passed"] and reduction > 0:
+            conclusion, label = "supported", "条件厚尾有统计支持"
+            summary = "调整后的两项厚尾指标均获区间支持，且同一批收益的超额峰度下降。"
+        elif kurtosis["passed"] or tail["passed"]:
+            conclusion, label = "indicative", "有条件厚尾迹象"
+            summary = ("调整后的两项厚尾指标均获区间支持，但同一批收益的超额峰度没有下降。"
+                       if kurtosis["passed"] and tail["passed"] else "调整后的两项厚尾指标中，只有一项获区间支持。")
+        else:
+            conclusion, label = "not_detected", "条件厚尾证据不足"
+            summary = "调整后的两项厚尾指标均未达到区间支持标准。"
+        fitted = [row for row in ct["segments"] if row["status"] == "computed"]
+        ref = ct.get("overall_reference") or (fitted[0].get("reference_test", {}) if fitted else {})
+        # A failed segment diagnostic still matters for interpretation when an overall
+        # reference cannot be constructed.
+        caution = ref.get("diagnostic_status") == "failed" or any(
+            row.get("reference_test", {}).get("diagnostic_status") == "failed" for row in fitted)
+        notes = ["GARCH 调整后仍有未解释的时间依赖，对创新项厚尾的归因需谨慎。"] if caution else []
+        if ct.get("near_unit_segments"):
+            notes.append("持续性接近或达到 1。区块区间的覆盖率可能不稳，不能据此将厚尾归因于创新项。")
+        sample = {key: ct.get(key) for key in (
+            "eligible_fit_status", "total_segments", "eligible_segments", "attempted_segments", "fitted_segments",
+            "total_valid_returns", "eligible_points", "attempted_points", "n_fit", "n_evaluated", "evaluated_fraction",
+            "near_unit_segments", "unit_boundary_segments")}
+        sample["estimate_scope"] = ci.get("estimate_scope", "none" if not fitted else
+                                          "fitted_subset_only" if incomplete else "all_eligible")
+        metrics = []
+        for name, key, factor, unit, check in (
+            ("调整后超额峰度", "excess_kurtosis", 1, "", kurtosis),
+            ("调整后 3σ 尾概率", "tail_probability_3sigma", 100, "%", tail),
+            ("超额峰度下降量", "kurtosis_reduction", 1, "", {}),
+        ):
+            value = estimates.get(key)
+            if value is not None:
+                row = metric(name, value*factor, unit)
+                if check.get("range") is not None:
+                    row.update(lower=check["range"][0]*factor, upper=check["range"][1]*factor)
+                metrics.append(row)
+        add(7, conclusion, label, summary, metrics, level=level, notes=notes,
+            evidence={"criteria": criteria, "estimates": estimates, "n_evaluated": ct["n_evaluated"],
+                      "sample": sample, "reference_status": ref.get("status", "unavailable"),
+                      "reference_formal_support": ref.get("formal_support"), "reference_reason": ref.get("reason"),
+                      "diagnostic_status": ref.get("diagnostic_status", "unavailable"),
+                      "residual_dependence_detected": (True if caution else False if ref.get("diagnostic_status") == "passed" else None)})
+        if ct.get("eligible_segments") and ct.get("total_valid_returns"):
+            rows["7"]["scope_note"] = (f"合格段拟合 {ct['fitted_segments']}/{ct['eligible_segments']}，"
+                                       f"残差覆盖 {ct['n_evaluated']}/{ct['total_valid_returns']}。")
+        rows["7"].update(inference_status=ci.get("status", "unavailable"),
+                         inference_reason=reason, computation_status=ct["status"])
 
     vp = group["volatility_persistence"]
     primary = vp["loglog_decay"]

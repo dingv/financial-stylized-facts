@@ -108,14 +108,33 @@ Bootstrap 保留 {{ sample.retained_n }} / {{ sample.original_n }} 条收益，�
 {% if base.loss.k is not none or base.gain.k is not none %}<img src="{{ g.images.pareto }}" alt="左右尾的经验超越概率和幂律拟合"><p class="caption">各侧以进入尾部的观测为分母。蓝线为实际比例，虚线为幂律拟合。 <a href="https://doi.org/10.1080/14697688.2025.2530637">Ratliff-Crain 等，§3.2.2</a></p>
 <p class="caption">{{ g.pareto.comparison_note }}</p>{% endif %}
 {% elif n == '3' %}{% if g.images.skewness_scales is defined %}<img src="{{ g.images.skewness_scales }}" alt="不同聚合尺度的普通偏度及逐点区间"><p class="caption">虚线为零，阴影为可计算的 {{ "%.0f"|format(config.confidence_level*100) }}% 逐尺度区块区间。强厚尾或样本较少时，少数极端收益可能主导普通偏度。</p>{% endif %}
-{% set q = a.evidence.quantile %}{% if q.complete %}<p class="caption">基础尺度分位数偏度的稳健性对照区间为 [{{ q.intervals[0].lower|number }}, {{ q.intervals[0].upper|number }}]。</p>{% endif %}
+{% for r in g.asymmetry.scales if r.excluded_n is defined and r.excluded_n and r.reps and r.ci_method != "hac" %}
+{% if loop.first %}
+<p class="caption">{{ 'Blue circles use all valid returns. Red diamonds and intervals use retained runs. No blocks span gaps.' if lang == 'en' else '蓝点使用全部有效收益。红菱形与区间使用筛选后的连续段，重采样不跨缺口。' }}</p>
+<div class="table-wrap"><table><thead><tr>
+{% for title in (['Scale','Retained / valid','Coverage','Full skew','Retained skew','Interval'] if lang == 'en' else ['尺度','保留 / 有效','覆盖率','全样本偏度','推断偏度','逐点区间']) %}<th>{{ title }}</th>{% endfor %}
+</tr></thead><tbody>{% endif %}
+<tr><td>{{ r.factor }}×</td><td>{{ r.retained_n }} / {{ r.n }}</td><td>{{ "%.2f"|format(100*r.coverage) }}%</td>
+<td>{{ r.estimate|number }}</td><td>{{ r.inference_estimate|number if r.inference_estimate is number else "—" }}</td>
+<td>{% if r.status == "computed" %}[{{ r.lower|number }}, {{ r.upper|number }}]{% else %}{{ r.reason }}{% endif %}</td></tr>
+{% if loop.last %}</tbody></table></div>{% endif %}{% endfor %}
+{% set q = a.evidence.quantile %}{% if q.complete %}{% if q.intervals[0].n is defined and q.intervals[0].n < g.distribution.n %}
+<p class="caption">{{ 'Quantile skewness interval uses retained returns' if lang == 'en' else '分位数偏度区间使用保留样本' }} · {{ q.intervals[0].n }}/{{ g.distribution.n }}</p>{% endif %}<p class="caption">基础尺度分位数偏度的稳健性对照区间为 [{{ q.intervals[0].lower|number }}, {{ q.intervals[0].upper|number }}]。</p>{% endif %}
 <img src="{{ g.images.asymmetry }}" alt="{{ g.asset_id }} {{ g.path_id }} 左右尾概率">
 <h3>达到相同涨跌幅，需要多久？</h3>
 {% set fp = g.first_passage %}{% if fp.status == 'computed' %}{% set t = fp.thresholds[0] %}<p>在 {{ g.passage_window }} 内，首个阈值 ±{{ t.configured_threshold|number }} {{ 'σ' if fp.threshold_unit == 'sigma' else '对数收益' }} 的上涨达到比例为 {{ (t.up.full_hit_probability*100)|number }}%，下跌为 {{ (t.down.full_hit_probability*100)|number }}%。</p>{% else %}<p class="caption">{{ fp.reason }}</p>{% endif %}
 <img src="{{ g.images.first_passage }}" alt="{{ g.asset_id }} {{ g.path_id }} 对称阈值首达时间"><p class="caption">两侧使用相同完整窗口起点；曲线为累计达到比例。</p>
-{% elif n == '4' %}<img src="{{ g.images.aggregation }}" alt="各聚合尺度的原始收益与 GARCH 残差超额峰度">
+{% elif n == '4' %}
+{% if a.evidence.direction is defined %}
+<p class="caption">{{ 'Excess kurtosis' if lang == 'en' else '超额峰度' }} {{ a.evidence.direction.first_excess_kurtosis|number }} → {{ a.evidence.direction.last_excess_kurtosis|number }} · {{ 'Signed slope' if lang == 'en' else '带符号峰度斜率' }} {{ a.evidence.direction.signed_slope|number }} · {{ 'Absolute slope (full sample)' if lang == 'en' else '全样本绝对超额峰度斜率' }} {{ a.evidence.direction.absolute_slope|number }}.
+{{ 'A declining trend alone does not establish normality.' if lang == 'en' else '峰度下降不能单独证明分布已服从正态。' }}</p>
+{% endif %}
+{% if g.conditional_tails.model == 'seasonality' %}
+<img src="{{ g.images.aggregation }}" alt="Raw">
+<p class="caption">{{ 'Raw returns only. The dashed line marks Gaussian excess kurtosis (0).' if lang == 'en' else '仅展示原始收益。虚线为高斯参考值 0。' }}</p>
+{% else %}<img src="{{ g.images.aggregation }}" alt="各聚合尺度的原始收益与 GARCH 残差超额峰度">
 {% if g.conditional_tails.conditional_mean is defined %}<p class="caption">补充的 GARCH 残差曲线沿用第 7 项的均值模型设置（{{ g.conditional_tails.conditional_mean }}）。</p>{% endif %}
-<p class="caption">Raw 使用全部有效收益；GARCH 残差只覆盖拟合成功且已过初始化期的观测。两条曲线的样本范围不同。虚线为高斯参考值 0，{% if config.ci_method == "hac" %}峰度和尾指数未实现 HAC 区间，仅展示点估计。{% else %}阴影为逐尺度 {{ "%g"|format(100*config.confidence_level) }}% {{ "MBB" if config.ci_method=="mbb" else "CBB" }} 区间（固定 GARCH 参数）。{% endif %}{% for factor,s in g.pareto.scales.items() if s.pair_reason is defined %}{% if loop.first %}从 {{ factor }} 倍间隔起缺少残差估计：{{ s.pair_reason }}。{% endif %}{% endfor %}</p>
+<p class="caption">Raw 使用全部有效收益；GARCH 残差只覆盖拟合成功且已过初始化期的观测。两条曲线的样本范围不同。虚线为高斯参考值 0，{% if config.ci_method == "hac" %}峰度和尾指数未实现 HAC 区间，仅展示点估计。{% else %}阴影为逐尺度 {{ "%g"|format(100*config.confidence_level) }}% {{ "MBB" if config.ci_method=="mbb" else "CBB" }} 区间（固定 GARCH 参数）。{% endif %}{% for factor,s in g.pareto.scales.items() if s.pair_reason is defined %}{% if loop.first %}从 {{ factor }} 倍间隔起缺少残差估计：{{ s.pair_reason }}。{% endif %}{% endfor %}</p>{% endif %}
 {% if g.images.pareto_scales is defined %}<img src="{{ g.images.pareto_scales }}" alt="下跌尾和上涨尾的多尺度尾指数"><p class="caption">两侧尾指数沿用上图的样本范围。点为原样本估计。{% if config.ci_method != "hac" %}箱体为区块 Bootstrap 估计的中间 50%。{% endif %}</p>{% endif %}
 {% elif n == '5' %}<img src="{{ g.images.fano }}" alt="各窗口的极端事件 Fano 因子"><p class="caption">Fano 是窗口事件数的样本方差除以均值，越大表示各窗口计数差异越大。虚线为 Poisson 参照 1。阴影仅表示随机排列的逐窗口 95% 范围（非观测值置信区间或同时置信带）。</p>
 <img src="{{ g.images.intermittency }}" alt="滚动波动与极端事件"><p class="caption">滚动 RMS 使用过去 {{ config.rms_window }} 个收益。底部橙线为极端事件。{% set info = g.intermittency.inference %}{% if info.requested_quantile == 'auto' and info.quantile_attempts|length > 1 %}{{ info.selection_reason }}。{% endif %}</p>
@@ -123,7 +142,8 @@ Bootstrap 保留 {{ sample.retained_n }} / {{ sample.original_n }} 条收益，�
 <p class="caption">有效置换：{{ info.accepted }}/{{ info.reps }}。</p>
 {% set wait = info.waiting %}{% if g.images.waiting is defined %}<img src="{{ g.images.waiting }}" alt="极端事件等待时间的经验及随机参照 CCDF"><p class="caption">纵轴为等待至少这么久的比例。仅计同一连续段内的 {{ wait.n }} 个完整间隔；首尾截断部分单独记录。{% if wait.reference_status != 'computed' %}随机参照不可用。{% endif %}</p>{% else %}<p class="caption">等待时间：{{ wait.reason }}。</p>{% endif %}</details>
 {% elif n == '6' %}<img src="{{ g.images.acf }}" alt="{{ g.asset_id }} {{ g.path_id }} 收益、绝对收益和平方收益自相关"><p class="caption">依次为原始、绝对和平方收益。橙色虚线为 lag 1–{{ a.evidence.absolute_return.k }} 的平均 ACF；整体区间使用 {{ a.evidence.absolute_return.ci_method|upper }}，阴影为逐点区间。主要结论依据绝对收益。</p>
-{% elif n == '7' %}{% include "conditional_fact.html" %}
+{% elif n == '7' %}{% if g.conditional_tails.model != 'seasonality' %}{% include "conditional_fact.html" %}{% endif %}
+{% if g.conditional_tails.seasonality is defined %}{% include "seasonality.html" %}{% endif %}
 {% elif n == '8' %}{% set vp = g.volatility_persistence %}{% set primary = vp.loglog_decay %}
 {% if g.images.absolute_decay is defined %}<img src="{{ g.images.absolute_decay }}" alt="绝对收益自相关、原尺度幂律拟合与经典衰减参考线"><p class="caption">阴影为可计算的逐点 {{ "%g"|format(100*config.confidence_level) }}% MBB 区间。两条经典参考线共用 lag 5 的拟合幅度。远端整体区间用 {{ primary.far_mean.ci_method|upper }}；β 区间以幂律模型为条件，强长记忆下可能偏窄。{% if primary.far_mean.reason %}远端区间：{{ primary.far_mean.reason }}。{% endif %}{% if primary.beta_interval.reason %}β 区间：{{ primary.beta_interval.reason }}。{% endif %}</p>{% endif %}
 <details><summary>补充结果：衰减模型比较与分段持续性</summary>

@@ -109,7 +109,7 @@ for group in result["groups"]:
 
 相关参数：`--intermittency-windows 10 20 30 40 50 60 80 100`、`--intermittency-quantile auto`、`--permutation-reps 999`、`--conditional-bootstrap-reps 199`。次数设为 0 可关闭相应随机参照。可选资源上限示例为 `--permutation-max-work 20000000`、`--conditional-bootstrap-max-work 2000000`，按每条路径分别计；完整原因保存在 JSON。
 
-主要相关检验明细见 `primary_dependence_intervals.csv`，包含实际带宽、配对数、样本门槛和 Holm 校正 p。第 3 项多尺度普通偏度见 `skewness_scales.csv` 和 `asymmetry.scales`，基础尺度的分位数偏度区间保留在边际区间输出中；`inference_status` 区分已计算、部分计算和不可用，稳定性单独记录。方法及开源实现对照见[评估方法](assessment-methods.md)。
+主要相关检验明细见 `primary_dependence_intervals.csv`，包含实际带宽、配对数、样本门槛和 Holm 校正 p。第 4 项的 `aggregation_trend.csv` 分列带符号峰度下降（`kurtosis_declining`）、正峰度向零回落（`descriptive_trend`）和统计支持（`statistical_support`，空值表示未能推断）。第 3 项的 `estimate` 保留全样本偏度，`inference_estimate` 和区间使用相同保留样本，`coverage` 给出比例。第 3 项多尺度普通偏度见 `skewness_scales.csv` 和 `asymmetry.scales`，基础尺度的分位数偏度区间保留在边际区间输出中；`inference_status` 区分已计算、部分计算和不可用，稳定性单独记录。方法及开源实现对照见[评估方法](assessment-methods.md)。
 
 ## 选择置信区间
 

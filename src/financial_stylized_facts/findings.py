@@ -156,25 +156,29 @@ def summarize(group, config, sampled):
     add(11, status, text, "固定报告粗区间 lag 1，不选择差异最大的滞后；这里不是因果或预测能力检验。", ["timescale_asymmetry"])
 
     conditional = group["conditional_tails"]
-    fitted = [x for x in conditional["segments"] if x["status"] == "computed"]
-    evaluated = conditional["n_evaluated"]
-    text = f"{len(fitted)} 个连续段拟合可用，{evaluated}/{conditional['total_valid_returns']} 条收益进入调整后的分布比较。"
-    if not conditional["total_valid_returns"]:
-        text = "没有有效收益，无法比较 GARCH 调整前后的分布。"
-    if len(fitted) < conditional.get("eligible_segments", 0):
-        text += " 合格段拟合不全，以下仅描述已拟合段。" if fitted else " 合格段均未完成拟合。"
-    if len(fitted) == 1:
-        segment = fitted[0]
-        text += (f" 在相同区间，原始超额峰度为 {number(segment['raw_distribution']['excess_kurtosis'])}，"
-                 f"GARCH 残差为 {number(segment['residual_distribution']['excess_kurtosis'])}。")
-    elif not fitted:
-        text += f" 原因：{conditional['reason']}。"
-    add(7, conditional["status"], text,
-        "只比较同段同范围；拟合成功不等于模型充分，残差的峰度也可能升高。跨段整体检验以各段残差数加权，段间差异见补充结果。", ["conditional_tails"])
+    if conditional.get("model") == "seasonality":
+        add(7, conditional["status"], "日内标准化仅作样本内描述。", "详见分布对照。", ["conditional_tails"])
+    else:
+        fitted = [x for x in conditional["segments"] if x["status"] == "computed"]
+        evaluated = conditional["n_evaluated"]
+        text = f"{len(fitted)} 个连续段拟合可用，{evaluated}/{conditional['total_valid_returns']} 条收益进入调整后的分布比较。"
+        if not conditional["total_valid_returns"]:
+            text = "没有有效收益，无法比较 GARCH 调整前后的分布。"
+        if len(fitted) < conditional.get("eligible_segments", 0):
+            text += " 合格段拟合不全，以下仅描述已拟合段。" if fitted else " 合格段均未完成拟合。"
+        if len(fitted) == 1:
+            segment = fitted[0]
+            text += (f" 在相同区间，原始超额峰度为 {number(segment['raw_distribution']['excess_kurtosis'])}，"
+                     f"GARCH 残差为 {number(segment['residual_distribution']['excess_kurtosis'])}。")
+        elif not fitted:
+            text += f" 原因：{conditional['reason']}。"
+        add(7, conditional["status"], text,
+            "只比较同段同范围；拟合成功不等于模型充分，残差的峰度也可能升高。跨段整体检验以各段残差数加权，段间差异见补充结果。", ["conditional_tails"])
 
     quality = group["quality"]
     coverage = f"有效收益 {d['n']} 条；缺失价格 {quality['missing_prices']} 个，沿用价格 {quality['carried_prices']} 个。"
-    coverage += (f" GARCH 残差比较覆盖 {evaluated}/{conditional['total_valid_returns']} 条收益。" if conditional['total_valid_returns'] else " 没有有效收益可用于 GARCH 比较。")
+    if conditional.get("model") != "seasonality":
+        coverage += (f" GARCH 残差比较覆盖 {evaluated}/{conditional['total_valid_returns']} 条收益。" if conditional['total_valid_returns'] else " 没有有效收益可用于 GARCH 比较。")
     overview = [facts["2"]["text"], facts["1"]["text"]+" "+facts["6"]["text"], coverage]
     return {"method": "fixed_rules_from_current_path_metrics", "automatic_pass_fail": False,
             "overview": overview, "by_fact": dict(sorted(facts.items(), key=lambda item: int(item[0]))), "extreme_concentration": concentration,

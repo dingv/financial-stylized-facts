@@ -72,7 +72,9 @@ def main(argv=None):
     analyze.add_argument("--coarse-factor", type=lambda s: s if s == "auto" else int(s),
                          default=AnalysisConfig.coarse_factor, metavar="auto|N",
                          help="Base observations per coarse block (auto uses sampling metadata)")
-    analyze.add_argument("--conditional-model", choices=["auto", "off"], default="auto", help="Fit GARCH to eligible segments when arch is available")
+    analyze.add_argument("--conditional-model", choices=["auto", "off", "garch", "seasonality", "both"],
+                         default="auto", help="SF7: default GARCH, descriptive seasonality or parallel comparison")
+    analyze.add_argument("--seasonality-day-start", default="00:00", help="Local trading day boundary HH:MM")
     analyze.add_argument("--conditional-mean", choices=["constant", "ar1", "auto"], default="constant",
                          help="GARCH mean model: constant, AR(1), or same-sample BIC selection")
     analyze.add_argument("--garch-min-points", type=int, default=500)
@@ -90,7 +92,7 @@ def main(argv=None):
     analyze.add_argument("--bootstrap-reps", type=int, default=399, help="Block replicates; zero disables bootstrap intervals")
     analyze.add_argument("--bootstrap-block-lengths", type=int, nargs="+", default=[10, 20, 40], help="Block lengths for sensitivity analysis in observations")
     analyze.add_argument("--bootstrap-min-coverage", type=float, default=AnalysisConfig.bootstrap_min_coverage,
-                         help="Minimum fraction of valid returns retained for SF2 and SF4 intervals (default 0.95)")
+                         help="Minimum fraction of valid returns retained for SF2, SF3 and SF4 intervals (default 0.95)")
     analyze.add_argument("--bootstrap-seed", type=int, default=20261103)
     analyze.add_argument("--bootstrap-max-work", type=int, help="Optional work limit for block resampling")
     analyze.add_argument("--dependence-inference", choices=["hac", "off"], default="hac", help="Enable temporal inference; select its method with --ci-method")

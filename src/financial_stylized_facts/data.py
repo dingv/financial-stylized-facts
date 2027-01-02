@@ -77,6 +77,7 @@ class AnalysisConfig:
     sf1_clear_threshold: float = .10
     conditional_mean: str = "constant"
     bootstrap_min_coverage: float = .95
+    seasonality_day_start: str = "00:00"
 
     @property
     def include_hac_sensitivity(self):
@@ -204,8 +205,12 @@ class AnalysisConfig:
             raise ValueError("bootstrap_block_lengths 需为 2–10000 的整数，最多 6 项")
         if list(blocks) != sorted(set(blocks)):
             raise ValueError("bootstrap_block_lengths 必须严格递增")
-        if self.conditional_model not in {"auto", "off"}:
-            raise ValueError("conditional_model 必须为 auto 或 off")
+        if self.conditional_model not in {"auto", "off", "garch", "seasonality", "both"}:
+            raise ValueError("conditional_model 必须为 auto, off, garch, seasonality 或 both")
+        import re
+        if not isinstance(self.seasonality_day_start, str) or not re.fullmatch(
+                r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", self.seasonality_day_start):
+            raise ValueError("seasonality_day_start must use HH:MM")
         if self.conditional_mean not in {"constant", "ar1", "auto"}:
             raise ValueError("conditional_mean 必须为 constant、ar1 或 auto")
         if self.garch_min_points < 100 or (self.garch_max_points is not None and self.garch_max_points < self.garch_min_points):

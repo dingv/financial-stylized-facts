@@ -209,6 +209,20 @@ def count_refits(counts, fit):
 
 
 def conditional_diagnostics(sampled, config, seed_key=""):
+    if config.conditional_model not in ("seasonality", "both"):
+        return _garch_diagnostics(sampled, config, seed_key)
+    from .seasonality import diagnose
+    if config.conditional_model == "both":
+        result, plots = _garch_diagnostics(sampled, config, seed_key)
+        result["seasonality"] = diagnose(sampled, config, plots)
+        return result, plots
+    info = diagnose(sampled, config)
+    return dict(model="seasonality", seasonality=info, segments=[], n_fit=0,
+                uncertainty={"status": "not_applicable", "blocks": []},
+                **{key: info[key] for key in ("status", "reason", "n_evaluated", "total_valid_returns")}), []
+
+
+def _garch_diagnostics(sampled, config, seed_key=""):
     result = {"status": "disabled", "reason": "本次关闭条件厚尾模块", "model": "gaussian_qmle_garch_1_1",
               "conditional_mean": config.conditional_mean,
               "arch_version": None, "segments": [], "n_fit": 0, "n_evaluated": 0,

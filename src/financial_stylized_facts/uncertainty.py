@@ -129,10 +129,16 @@ def percentile_rows(draws, estimates, names=NAMES, level=.95):
     return rows
 
 
-def _filtered_tail_intervals(segments, sample, length, method, config, seed):
-    """Only SF2 uses the common retained sample. Other metrics keep their original scope."""
+def _filtered_shape_intervals(segments, sample, length, method, config, seed, include_skew):
+    """Add SF3 to the SF2 draws when whole-sample marginal resampling is blocked."""
     n = sample["retained_n"]
     names = ("excess_kurtosis", "tail_probability_3sigma")
+    if include_skew:
+        names += ("skewness", "quantile_skewness")
+    def statistics(x):
+        if not include_skew:
+            return marginal_tail_statistics(x)
+        return marginal_statistics(x)[[3, 4, 2, 9]]
     reason = None
     if not sample["coverage_met"]:
         reason = "短段筛选后的收益覆盖率不足"
@@ -141,12 +147,12 @@ def _filtered_tail_intervals(segments, sample, length, method, config, seed):
     if reason:
         return [dict(metric=name, n=n, status="insufficient_data", reason=reason, estimate=None,
                      lower=None, upper=None, valid_reps=0, bootstrap_se=None) for name in names]
-    estimates = marginal_tail_statistics(np.concatenate(segments))
+    estimates = statistics(np.concatenate(segments))
     rng = np.random.default_rng(seed)
-    draws = np.empty((config.ci_reps, 2))
+    draws = np.empty((config.ci_reps, len(names)))
     for b in range(config.ci_reps):
         x = np.concatenate([s[block_indices(len(s), length, rng, method)] for s in segments])
-        draws[b] = marginal_tail_statistics(x)
+        draws[b] = statistics(x)
     return [dict(row, n=n) for row in percentile_rows(draws, estimates, names, config.confidence_level)]
 
 
@@ -203,14 +209,14 @@ def uncertainty_diagnostics(sampled, config, seed_key=""):
         seed = block_seed(config, seed_key, block_length)
         if sample["excluded_n"]:
             row["seed"] = seed
-            row["intervals"] = _filtered_tail_intervals(
-                tail_segments, sample, block_length, method, config, seed)
+            row["intervals"] = _filtered_shape_intervals(
+                tail_segments, sample, block_length, method, config, seed, include_skew=bool(row["reason"]))
         if row["reason"]:
             if row["intervals"]:
-                # SF2-only success must not imply a computed paired-volume or skewness interval.
+                # Shape intervals do not provide paired-volume or mean intervals.
                 row["other_metrics_reason"] = row["reason"]
             if any(v["status"] == "computed" for v in row["intervals"]):
-                row.update(status="computed", reason=None, scope="sf2_only")
+                row.update(status="computed", reason=None, scope="sf2_sf3_only")
             elif row["intervals"] and row["intervals"][0]["reason"]:
                 row["reason"] = row["intervals"][0]["reason"]
             result["blocks"].append(row)

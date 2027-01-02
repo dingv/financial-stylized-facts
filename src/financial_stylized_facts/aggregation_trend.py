@@ -13,6 +13,28 @@ def slope_weights(factors):
     return centered / (centered @ centered)
 
 
+def describe_trend(rows):
+    """Separate a signed decline from a fall in distance to zero.
+
+    A negative slope alone can result from a mid-range spike, a thin-tailed
+    starting distribution or a large overshoot below zero.
+    """
+    values = np.array([r["excess_kurtosis"] for r in rows], dtype=float)
+    weights = slope_weights([r["factor"] for r in rows])
+    # Centering avoids spurious signs for a perfectly flat curve.
+    signed = float(weights @ (values - values[0]))
+    distance = np.abs(values)
+    absolute = float(weights @ (distance - distance[0]))
+    declining = signed < 0
+    closer = bool(distance[-1] < distance[0])
+    return dict(signed_slope=signed, absolute_slope=absolute,
+                first_excess_kurtosis=float(values[0]), last_excess_kurtosis=float(values[-1]),
+                kurtosis_declining=declining, endpoint_closer=closer,
+                positive_start=bool(values[0] > 0),
+                descriptive_trend=bool(values[0] > 0 and declining and closer),
+                monotonic=bool(np.all(np.diff(distance) <= 0)))
+
+
 def _runs(segments):
     for session, x in enumerate(segments):
         edges = np.flatnonzero(np.diff(np.r_[False, np.isfinite(x), False]))
@@ -29,9 +51,16 @@ def _dependence_block(segments, runs):
     pilot = 0
     for session, start, stop in runs:
         x = np.abs(segments[session][start:stop])
-        if len(x) < 8 or np.ptp(x) == 0:
+        # arch's pilot uses up to ceil(sqrt(n)) + 5 lags for short runs.
+        # At n <= 10 the final correlation has an empty denominator.
+        if len(x) < 11 or np.ptp(x) == 0:
             continue
-        estimate = optimal_block_length(x)["circular"].iloc[0]
+        try:
+            with np.errstate(divide="raise", invalid="raise"):
+                estimate = optimal_block_length(x)["circular"].iloc[0]
+        except FloatingPointError:
+            # No finite dependence estimate for this run. Keep the run in the data.
+            continue
         if np.isfinite(estimate):
             pilot = max(pilot, int(np.ceil(estimate)))
     return pilot, "arch_circular_absolute_returns"
@@ -79,11 +108,13 @@ def trend_inference(segments, scale_rows, config, key=""):
                   requested_block_length=config.block_length, block_length=None, reps=reps, valid_reps=0,
                   seed_entropy=seed.entropy, n=n, session_lengths=list(map(len,segments)),
                   run_lengths=lengths, factors=factors, counts=counts,
-                  partial_scope=len(rows)<len(scale_rows))
+                  partial_scope=len(rows)<len(scale_rows), descriptive_trend=None, kurtosis_declining=None,
+                  signed_slope=None, absolute_slope=None, endpoint_closer=None)
     if len(rows) < 2:
         result["reason"] = "连续有效尺度少于两档"
         return result
-    result["estimate"] = float(slope_weights(factors) @ np.abs([r["excess_kurtosis"] for r in rows]))
+    full = describe_trend(rows)
+    result.update(full, estimate=full["absolute_slope"], inference_trend=None)
     if method == "hac":
         result.update(status="unsupported", reason="HAC 未实现跨尺度绝对峰度斜率区间")
         return result
@@ -114,6 +145,7 @@ def trend_inference(segments, scale_rows, config, key=""):
     if sample["retained_n"] < 20*length:
         result.update(reason="连续段不足两个完整块或全样本不足二十个块")
         return result
+    retained = rows
     if sample["excluded_n"]:
         # Leave holes in the original grid. Never shift the phase of an aggregate.
         masked = [np.full(len(x), np.nan) for x in segments]
@@ -129,7 +161,11 @@ def trend_inference(segments, scale_rows, config, key=""):
                       n=sample["retained_n"], original_run_lengths=lengths,
                       run_lengths=[b-a for _,a,b in runs],
                       counts=[r["n"] for r in retained],
-                      estimate=float(slope_weights(factors) @ np.abs([r["excess_kurtosis"] for r in retained])))
+                      estimate=describe_trend(retained)["absolute_slope"])
+    matched = describe_trend(retained)
+    result.update(inference_trend=matched["descriptive_trend"],
+                  inference_signed_slope=matched["signed_slope"],
+                  inference_first=matched["first_excess_kurtosis"], inference_last=matched["last_excess_kurtosis"])
     scale = max(np.abs(segments[i][a:b]).max() for i,a,b in runs) or 1.
     segments = [x/scale for x in segments]
     draws = np.fromiter(_slope_draws(segments,runs,factors,length,method,reps,

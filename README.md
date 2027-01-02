@@ -52,6 +52,10 @@ All twelve market examples use assessment rules v9 and offer a PDF in each repor
 
 ## Installation
 
+For SF7, use `--conditional-model seasonality` for descriptive normalization without GARCH or `--conditional-model both` to retain the GARCH assessment and add a parallel comparison. The HTML report and `seasonality.csv` distinguish all usable normalized observations from the intersection with fitted, post-burn GARCH residuals. No filters are chained. Only GARCH has inferential results.
+
+Following [Revisiting Cont’s stylized facts for modern stock markets](https://doi.org/10.1080/14697688.2025.2530637), subtract each day's mean return and divide by its population standard deviation. On a fixed grid, divide again by the across-day mean absolute standardized return for that local slot. Use `--timezone America/New_York --seasonality-day-start 17:00` for a New York close (default UTC midnight if unspecified). Grid intervals use start times, observations use timestamps and daily scaling only. Repeated local slots are averaged within day. Constant days, zero scales and slots observed on fewer than two usable days are excluded. Fewer than 20 days per retained slot triggers a heuristic warning, not a cutoff. In-sample normalization can suppress tails. The lag-one correlation uses only adjacent absolute returns within the same day and session. A dash indicates insufficient pairs or zero variance. Pooled descriptive moments can differ from segment-weighted GARCH estimates.
+
 Use Python 3.10 or later. The conditional extra installs `arch` for GARCH analysis. SF7 defaults to constant-mean GARCH(1,1). Use `--conditional-mean ar1` for AR(1) or `--conditional-mean auto` for same-sample BIC selection.
 
 ```sh

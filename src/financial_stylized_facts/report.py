@@ -537,7 +537,13 @@ def _diagnostic_plots(sampled, diagnostics, rms, config, directory, group_id):
         fig = _figure(height=3.5)
         ax = fig.subplots()
         x = [r["factor"] for r in rows]
-        ax.plot(x, [r["estimate"] for r in rows], "o-", color="#397ba3", ms=4)
+        ax.plot(x, [r["estimate"] for r in rows], "o-", color="#397ba3", ms=4, label="All valid returns")
+        subset = [r for r in rows if r.get("excluded_n") and r["status"] == "computed"]
+        if subset:
+            ax.scatter([r["factor"] for r in subset], [r["inference_estimate"] for r in subset],
+                       marker="D", s=22, color="#ad4738", edgecolor="white", linewidth=.5, zorder=4,
+                       label="Retained for intervals")
+            ax.legend(frameon=False)
         bounds = np.asarray([(r["lower"], r["upper"]) for r in rows], dtype=float)
         ax.fill_between(x, bounds[:,0], bounds[:,1], color="#397ba3", alpha=.18)
         ax.vlines(x, bounds[:,0], bounds[:,1], color="#397ba3", alpha=.45)
@@ -788,7 +794,7 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
         "provenance": {"input_sha256": input_hash, "input_name": input_path.name, "input_rows": len(prices),
                        "package_version": __version__, "python": platform.python_version(),
                        "dependencies": {p: version(p) for p in ["numpy", "pandas", "scipy", "matplotlib", "jinja2"]}},
-        "coverage": [{"fact_id": i, "name": name, "status": "descriptive_strength_and_display_intervals" if i==1 else "absolute_return_loglog_decay" if i==8 else "randomization_test" if i==5 else "block_bootstrap_intervals_with_garch_refit" if i==7 else "descriptive_and_interval_assessment"} for i, name in enumerate(FACT_NAMES, 1)],
+        "coverage": [{"fact_id": i, "name": name, "status": "descriptive_strength_and_display_intervals" if i==1 else "absolute_return_loglog_decay" if i==8 else "randomization_test" if i==5 else "descriptive_seasonality" if i==7 and config.conditional_model=="seasonality" else "block_bootstrap_intervals_with_garch_refit" if i==7 else "descriptive_and_interval_assessment"} for i, name in enumerate(FACT_NAMES, 1)],
         "groups": [],
     }
     source = Path(__file__).parent
@@ -965,8 +971,11 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
                                          "confidence_level":config.confidence_level,"n":marginal["n"],
                                          "block_length":block["block_length"],"status":block["status"],"reason":block["reason"]})
             for row in block["intervals"]:
-                tail_sample = (marginal.get("tail_sample", {}) if row["metric"] in
-                               ("excess_kurtosis", "tail_probability_3sigma") else {})
+                filtered_shape = (row["metric"] in ("excess_kurtosis", "tail_probability_3sigma")
+                                  or block.get("scope") == "sf2_sf3_only"
+                                  or (row["metric"] in ("skewness", "quantile_skewness")
+                                      and block.get("other_metrics_reason")))
+                tail_sample = marginal.get("tail_sample", {}) if filtered_shape else {}
                 uncertainty_rows.append({**tail_sample, "asset_id": asset, "path_id": path, "block_length": block["block_length"],
                                          "confidence_level": diagnostics["uncertainty"]["confidence_level"],
                                          "seed": block["seed"], "ci_method": diagnostics["uncertainty"]["ci_method"],
@@ -1079,7 +1088,8 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
     pd.DataFrame(skewness_rows).to_csv(output_dir / "skewness_scales.csv", index=False)
     trend_rows = [{"asset_id": g["asset_id"], "path_id": g["path_id"], **{
         k: json.dumps(v) if isinstance(v, list) else v for k,v in g["aggregation"]["trend"].items() if k != "sample"},
-        **g["aggregation"]["trend"].get("sample", {})}
+        **g["aggregation"]["trend"].get("sample", {}),
+        "statistical_support": g["assessment"]["by_fact"]["4"]["evidence"].get("statistical_support")}
         for g in result["groups"]]
     pd.DataFrame(trend_rows).to_csv(output_dir / "aggregation_trend.csv", index=False)
     pd.DataFrame(scale_rows).to_csv(output_dir / "scales.csv", index=False)
@@ -1095,6 +1105,21 @@ def analyze_csv(input_path, output_dir, config=None, title="金融市场 · 统�
         "optimizer_persistence", "optimizer_nll", "status", "reason", "selected", "nll", "flags", "warnings",
         "mu", "phi", "omega", "alpha", "beta", "persistence"
     ]).to_csv(output_dir/"conditional_attempts.csv", index=False)
+    seasonal_rows = []
+    for group in result["groups"]:
+        info = group["conditional_tails"].get("seasonality")
+        if info is None:
+            continue
+        for scope in ("comparison", "matched"):
+            if scope in info:
+                data = info[scope]
+                for row in data["rows"] or [{}]:
+                    seasonal_rows.append(dict(asset_id=group["asset_id"], path_id=group["path_id"],
+                        scope=scope, n=data["n"], lag1_pairs=data["lag1_pairs"], method=info["method"],
+                        short_profile=info["short_profile"], min_slot_days=info["min_slot_days"],
+                        reason=info["reason"] or data.get("reason"), **row))
+    if seasonal_rows:
+        pd.DataFrame(seasonal_rows).to_csv(output_dir/"seasonality.csv", index=False)
     pd.DataFrame(conditional_summaries).to_csv(output_dir/"conditional_summary.csv", index=False)
     pd.DataFrame(uncertainty_rows, columns=["asset_id", "path_id", "block_length", "metric", "estimate", "lower", "upper", "bootstrap_se", "confidence_level", "valid_reps", "seed", "status", "reason","ci_method","bootstrap_samples","n",
         "original_n", "retained_n", "excluded_n", "excluded_runs", "min_run_length",
